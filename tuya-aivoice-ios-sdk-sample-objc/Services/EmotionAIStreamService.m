@@ -26,6 +26,12 @@ static NSString * const EmotionAIStreamErrorDomain = @"EmotionAIStreamService";
 @property (nonatomic, strong) NSMutableData *recordingPCM;
 @property (nonatomic, strong, nullable) ThingStreamPlayer *ttsPlayer;
 @property (nonatomic, copy) void (^startCompletion)(NSError * _Nullable error);
+@property (nonatomic, assign) BOOL liveCall;
+@property (nonatomic, assign) BOOL liveCallStarting;
+@property (nonatomic, assign) BOOL liveCallStopping;
+@property (nonatomic, assign) BOOL liveCallStopRequested;
+@property (nonatomic, copy, nullable) NSString *liveEventId;
+@property (nonatomic, copy) void (^liveCallCompletion)(NSError * _Nullable error);
 @end
 
 @implementation EmotionAIStreamService
@@ -54,7 +60,7 @@ static NSString * const EmotionAIStreamErrorDomain = @"EmotionAIStreamService";
                            userInfo:@{NSLocalizedDescriptionKey: message}];
 }
 
-- (void)startWithCompletion:(void (^)(NSError * _Nullable))completion {
+- (void)startWithNeedASR:(BOOL)needASR completion:(void (^)(NSError * _Nullable))completion {
     if (self.ready) {
         if (completion) completion(nil);
         return;
@@ -102,6 +108,9 @@ static NSString * const EmotionAIStreamErrorDomain = @"EmotionAIStreamService";
             @"miniProgramId": self.miniProgramId ?: @"",
             @"needTts": @(self.ttsEnabled),
         } mutableCopy];
+        if (needASR) {
+            extParams[@"needAsr"] = @YES;
+        }
         if (self.useDeviceIdentity && self.deviceId.length > 0) {
             extParams[@"deviceId"] = self.deviceId;
         }
@@ -149,6 +158,176 @@ static NSString * const EmotionAIStreamErrorDomain = @"EmotionAIStreamService";
             createSession();
         }];
     }
+}
+
+- (void)startWithCompletion:(void (^)(NSError * _Nullable))completion {
+    [self startWithNeedASR:NO completion:completion];
+}
+
+- (void)startLiveCallWithCompletion:(void (^)(NSError * _Nullable))completion {
+    if (self.liveCall) {
+        if (completion) completion(nil);
+        return;
+    }
+    if (self.liveCallStarting) {
+        self.liveCallCompletion = completion;
+        return;
+    }
+    self.liveCallStarting = YES;
+    self.liveCallCompletion = completion;
+    __weak typeof(self) weakSelf = self;
+    [self startWithNeedASR:YES completion:^(NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        if (self.liveCallStopRequested) {
+            [self cancelLiveCall];
+            return;
+        }
+        if (error) {
+            self.liveCallStarting = NO;
+            void (^callback)(NSError *) = self.liveCallCompletion;
+            self.liveCallCompletion = nil;
+            if (callback) callback(error);
+            return;
+        }
+        NSString *userData = @"{\"chatAttributes\":{\"asr.enableVad\":true,\"processing.interrupt\":true}}";
+        [self.client sendEventStart:self.sessionId
+                           userData:userData
+                            success:^(NSString *eventId) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.liveEventId = eventId;
+            if (self.liveCallStopRequested) {
+                [self.client sendEventEnd:eventId
+                                 sessionId:self.sessionId
+                                  userData:nil
+                                completion:nil];
+                self.liveEventId = nil;
+                self.liveCallStarting = NO;
+                self.liveCallStopRequested = NO;
+                return;
+            }
+            ThingStreamAudioPacketModel *packet = [ThingStreamAudioPacketModel packetWithPayload:nil
+                                                                                          sessionID:self.sessionId
+                                                                                         dataChannel:nil
+                                                                                          streamFlag:ThingStreamPacketStreamFlagStreamStart
+                                                                                           codecType:ThingStreamAttributeAudioCodecPCM
+                                                                                            channels:ThingStreamAttributeAudioChannelsMono
+                                                                                          sampleRate:16000
+                                                                                           bitDepth:16];
+            [self.client sendAudioData:packet completion:^(BOOL success, NSError *error) {
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self) return;
+                if (!success) {
+                    void (^callback)(NSError *) = self.liveCallCompletion;
+                    [self cancelLiveCall];
+                    self.liveCallStarting = NO;
+                    if (callback) callback(error ?: [self errorWithCode:21 message:@"实时通话音频流启动失败"]);
+                    return;
+                }
+                ThingStreamRecorder *recorder = [[ThingStreamRecorder alloc] initWithDelegate:self];
+                self.recorder = recorder;
+                ThingStreamRecorderExtendConfig *config = [ThingStreamRecorderExtendConfig defaultConfig];
+                config.vadModelPath = nil;
+                [recorder updateRecorderExtendConfig:config];
+                if (!recorder.initVoiceDetector || ![recorder startRecorder:YES]) {
+                    void (^callback)(NSError *) = self.liveCallCompletion;
+                    [self cancelLiveCall];
+                    self.liveCallStarting = NO;
+                    if (callback) callback([self errorWithCode:22 message:@"实时通话麦克风启动失败"]);
+                    return;
+                }
+                self.recording = YES;
+                self.recordingStartedAt = NSDate.date.timeIntervalSince1970;
+                self.recordingDuration = 0;
+                self.recordingLevel = 0;
+                self.liveCall = YES;
+                self.liveCallStarting = NO;
+                self.liveCallStopRequested = NO;
+                void (^callback)(NSError *) = self.liveCallCompletion;
+                self.liveCallCompletion = nil;
+                if (self.stateHandler) self.stateHandler(@"实时通话已连接", nil);
+                if (callback) callback(nil);
+            }];
+        } failure:^(NSError *error) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.liveCallStarting = NO;
+            void (^callback)(NSError *) = self.liveCallCompletion;
+            self.liveCallCompletion = nil;
+            if (callback) callback(error ?: [self errorWithCode:23 message:@"实时通话事件创建失败"]);
+        }];
+    }];
+}
+
+- (void)stopLiveCallWithCompletion:(void (^)(NSError * _Nullable))completion {
+    if (!self.liveCall && !self.liveCallStarting && self.liveEventId.length == 0) {
+        if (completion) completion(nil);
+        return;
+    }
+    if (self.liveCallStarting && !self.liveCall) {
+        self.liveCallStopRequested = YES;
+    }
+    self.liveCallStopping = YES;
+    if (self.recorder) {
+        [self.recorder stopRecorder];
+        self.recorder = nil;
+    }
+    self.recording = NO;
+    self.recordingDuration = MAX(0, NSDate.date.timeIntervalSince1970 - self.recordingStartedAt);
+    NSString *eventId = [self.liveEventId copy];
+    NSString *sessionId = [self.sessionId copy];
+    self.liveCall = NO;
+    self.liveCallStarting = NO;
+    self.liveEventId = nil;
+    if (eventId.length == 0 || sessionId.length == 0) {
+        self.liveCallStopping = NO;
+        if (completion) completion(nil);
+        return;
+    }
+
+    ThingStreamAudioPacketModel *packet = [ThingStreamAudioPacketModel packetWithPayload:nil
+                                                                                  sessionID:sessionId
+                                                                                 dataChannel:nil
+                                                                                  streamFlag:ThingStreamPacketStreamFlagStreamEnd];
+    __weak typeof(self) weakSelf = self;
+    [self.client sendAudioData:packet completion:^(BOOL success, NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        if (!success) {
+            self.liveCallStopping = NO;
+            if (completion) completion(error ?: [self errorWithCode:24 message:@"实时通话音频流结束失败"]);
+            return;
+        }
+        [self.client sendEventEnd:eventId
+                         sessionId:sessionId
+                          userData:nil
+                        completion:^(BOOL endSuccess, NSError *endError) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.liveCallStopping = NO;
+            if (completion) completion(endSuccess ? nil : (endError ?: [self errorWithCode:25 message:@"实时通话事件结束失败"]));
+        }];
+    }];
+}
+
+- (void)cancelLiveCall {
+    if (self.recorder && (self.liveCall || self.liveCallStarting)) {
+        [self.recorder stopRecorder];
+        self.recorder = nil;
+    }
+    self.recording = NO;
+    self.recordingDuration = 0;
+    self.recordingLevel = 0;
+    if (self.liveEventId.length > 0 && self.sessionId.length > 0) {
+        [self.client sendEventChatBreak:self.liveEventId sessionId:self.sessionId completion:nil];
+    }
+    self.liveEventId = nil;
+    self.liveCall = NO;
+    self.liveCallStarting = NO;
+    self.liveCallStopping = NO;
+    self.liveCallStopRequested = NO;
+    self.liveCallCompletion = nil;
 }
 
 - (void)sendText:(NSString *)text completion:(void (^)(NSError * _Nullable))completion {
@@ -321,6 +500,7 @@ static NSString * const EmotionAIStreamErrorDomain = @"EmotionAIStreamService";
 }
 
 - (void)stop {
+    [self cancelLiveCall];
     [self cancelAudioRecording];
     [self.ttsPlayer stop];
     [self.ttsPlayer destroy];
@@ -421,6 +601,35 @@ static NSString * const EmotionAIStreamErrorDomain = @"EmotionAIStreamService";
 }
 
 - (void)recorderDidRecVoice:(NSData *)voiceData {
+    if (self.liveCall) {
+        if (!self.recording || self.liveCallStopping || voiceData.length == 0) return;
+        self.recordingDuration = MAX(0, NSDate.date.timeIntervalSince1970 - self.recordingStartedAt);
+        if (voiceData.length >= sizeof(int16_t)) {
+            const int16_t *samples = voiceData.bytes;
+            NSUInteger count = voiceData.length / sizeof(int16_t);
+            double sum = 0;
+            for (NSUInteger index = 0; index < count; index++) {
+                double sample = samples[index] / 32768.0;
+                sum += sample * sample;
+            }
+            self.recordingLevel = (float)MIN(1.0, sqrt(sum / count) * 4.0);
+        }
+        if (self.muted || self.sessionId.length == 0) return;
+        ThingStreamAudioPacketModel *packet = [ThingStreamAudioPacketModel packetWithPayload:voiceData
+                                                                                      sessionID:self.sessionId
+                                                                                     dataChannel:nil
+                                                                                      streamFlag:ThingStreamPacketStreamFlagStreaming
+                                                                                       codecType:ThingStreamAttributeAudioCodecPCM
+                                                                                        channels:ThingStreamAttributeAudioChannelsMono
+                                                                                      sampleRate:16000
+                                                                                       bitDepth:16];
+        __weak typeof(self) weakSelf = self;
+        [self.client sendAudioData:packet completion:^(BOOL success, NSError *error) {
+            if (!success) NSLog(@"[EmotionAIStream] live call audio packet failed error=%@", error);
+            __unused typeof(weakSelf) self = weakSelf;
+        }];
+        return;
+    }
     if (!self.recording && !self.stoppingAudio) return;
     @synchronized (self.recordingPCM) {
         [self.recordingPCM appendData:voiceData];
@@ -480,6 +689,7 @@ static NSString * const EmotionAIStreamErrorDomain = @"EmotionAIStreamService";
 }
 
 - (void)recorderDidRecVoicePacket:(ThingStreamAudioPacketModel *)packet {
+    if (self.liveCall) return;
     if (!self.recording || self.stoppingAudio || self.audioEventId.length == 0 || self.sessionId.length == 0) return;
     packet.sessionID = self.sessionId;
     packet.dataChannel = nil;

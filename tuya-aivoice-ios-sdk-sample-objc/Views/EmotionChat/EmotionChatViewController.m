@@ -78,6 +78,7 @@
 @property (nonatomic, strong, nullable) EmotionAIStreamService *aiStreamService;
 @property (nonatomic, strong, nullable) EmotionChatMessage *streamingAssistantMessage;
 @property (nonatomic, strong, nullable) EmotionChatMessage *activeVoiceMessage;
+@property (nonatomic, strong) UIButton *callNavigationButton;
 @end
 
 static NSDictionary *EmotionAgentResponsePayload(NSDictionary *entry) {
@@ -104,6 +105,374 @@ static NSString *EmotionAgentShortText(NSString *text, NSUInteger maxLength) {
     if (text.length <= maxLength) { return text ?: @""; }
     return [[text substringToIndex:maxLength] stringByAppendingString:@"…"];
 }
+
+static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
+    NSString *glyph = roleName.length ? [roleName substringToIndex:1] : @"知";
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side)
+                                                                                  format:format];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        CGContextRef cgContext = context.CGContext;
+        CGRect rect = CGRectMake(0, 0, side, side);
+        CGFloat radius = side * 0.5;
+        CGPoint center = CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect));
+        CGFloat locations[] = {0.0, 1.0};
+        NSArray *colors = @[
+            (id)[UIColor colorWithRed:0.83 green:0.94 blue:0.84 alpha:1].CGColor,
+            (id)[UIColor colorWithRed:0.42 green:0.67 blue:0.51 alpha:1].CGColor,
+        ];
+        CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+        CGGradientRef gradient = CGGradientCreateWithColors(colorSpace, (__bridge CFArrayRef)colors, locations);
+        CGContextDrawRadialGradient(cgContext,
+                                    gradient,
+                                    CGPointMake(center.x - side * 0.2, center.y - side * 0.25),
+                                    side * 0.04,
+                                    center,
+                                    radius,
+                                    kCGGradientDrawsAfterEndLocation);
+        CGGradientRelease(gradient);
+        CGColorSpaceRelease(colorSpace);
+
+        NSDictionary *attributes = @{
+            NSFontAttributeName: [UIFont systemFontOfSize:side * 0.34 weight:UIFontWeightRegular],
+            NSForegroundColorAttributeName: UIColor.whiteColor,
+        };
+        CGSize textSize = [glyph sizeWithAttributes:attributes];
+        [glyph drawAtPoint:CGPointMake((side - textSize.width) * 0.5,
+                                       (side - textSize.height) * 0.5 - side * 0.02)
+            withAttributes:attributes];
+    }];
+}
+
+@interface EmotionAICallViewController : FamilyBaseViewController
+- (instancetype)initWithService:(EmotionAIStreamService *)service roleName:(NSString *)roleName;
+@end
+
+@interface EmotionAICallViewController ()
+@property (nonatomic, strong) EmotionAIStreamService *service;
+@property (nonatomic, copy) NSString *roleName;
+@property (nonatomic, strong) UILabel *statusLabel;
+@property (nonatomic, strong) UIImageView *avatarImageView;
+@property (nonatomic, strong) UILabel *transcriptLabel;
+@property (nonatomic, strong) UILabel *responseLabel;
+@property (nonatomic, strong) UIButton *muteButton;
+@property (nonatomic, strong) UIButton *speakerButton;
+@property (nonatomic, strong) UIButton *hangupButton;
+@property (nonatomic, assign) BOOL subtitlesEnabled;
+@property (nonatomic, assign) BOOL stopping;
+@end
+
+@implementation EmotionAICallViewController
+
+- (instancetype)initWithService:(EmotionAIStreamService *)service roleName:(NSString *)roleName {
+    self = [super init];
+    if (self) {
+        _service = service;
+        _roleName = [roleName copy];
+        _subtitlesEnabled = YES;
+    }
+    return self;
+}
+
+- (UIColor *)accentColor {
+    return [UIColor colorWithRed:0.18 green:0.47 blue:0.34 alpha:1];
+}
+
+- (UILabel *)labelWithText:(NSString *)text size:(CGFloat)size color:(UIColor *)color weight:(UIFontWeight)weight {
+    UILabel *label = [UILabel new];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.text = text;
+    label.textColor = color;
+    label.font = [UIFont systemFontOfSize:size weight:weight];
+    label.textAlignment = NSTextAlignmentCenter;
+    label.numberOfLines = 0;
+    label.adjustsFontForContentSizeCategory = YES;
+    return label;
+}
+
+- (UIButton *)callButtonWithTitle:(NSString *)title symbol:(NSString *)symbol {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [button setTitle:title forState:UIControlStateNormal];
+    [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    button.tintColor = self.accentColor;
+    button.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    button.titleLabel.textAlignment = NSTextAlignmentCenter;
+    button.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    button.contentEdgeInsets = UIEdgeInsetsMake(8, 12, 8, 12);
+    button.titleEdgeInsets = UIEdgeInsetsMake(30, -22, 0, 0);
+    button.imageEdgeInsets = UIEdgeInsetsMake(-14, 0, 8, -22);
+    return button;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor colorWithRed:0.91 green:0.96 blue:0.92 alpha:1];
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+    [self configureFamilyNavigationWithTitle:@"AI 通话"
+                                   leftTitle:nil
+                                  leftAction:nil
+                                  rightTitle:nil
+                                 rightAction:nil];
+    self.familyNavigationRightButton.hidden = NO;
+    [self.familyNavigationRightButton setTitle:@"字幕" forState:UIControlStateNormal];
+    self.familyNavigationRightButton.accessibilityIdentifier = @"emotion.callSubtitles";
+    self.familyNavigationRightButton.accessibilityLabel = @"实时字幕";
+    self.familyNavigationRightButton.accessibilityValue = @"已开启";
+    [self.familyNavigationRightButton addTarget:self
+                                         action:@selector(toggleSubtitles)
+                               forControlEvents:UIControlEventTouchUpInside];
+    [self buildCallPage];
+    [self startCall];
+}
+
+- (void)buildCallPage {
+    UILabel *roleLabel = [self labelWithText:self.roleName.length ? self.roleName : @"AI 陪伴"
+                                        size:28
+                                       color:[UIColor colorWithRed:0.18 green:0.26 blue:0.21 alpha:1]
+                                      weight:UIFontWeightSemibold];
+    UILabel *hintLabel = [self labelWithText:@"你可以慢慢说，我一直在听。"
+                                        size:14
+                                       color:[UIColor colorWithRed:0.34 green:0.45 blue:0.38 alpha:1]
+                                      weight:UIFontWeightRegular];
+    self.statusLabel = [self labelWithText:@"正在连接"
+                                      size:14
+                                     color:[UIColor colorWithRed:0.34 green:0.45 blue:0.38 alpha:1]
+                                    weight:UIFontWeightMedium];
+    self.transcriptLabel = [self labelWithText:@"实时字幕：等待你说话"
+                                           size:15
+                                          color:[UIColor colorWithRed:0.23 green:0.34 blue:0.27 alpha:1]
+                                         weight:UIFontWeightRegular];
+    self.responseLabel = [self labelWithText:@"AI 回复：等待回应"
+                                         size:16
+                                        color:[UIColor colorWithRed:0.18 green:0.27 blue:0.21 alpha:1]
+                                       weight:UIFontWeightMedium];
+    self.transcriptLabel.alpha = 0.85;
+    self.responseLabel.alpha = 0.95;
+    self.transcriptLabel.numberOfLines = 3;
+    self.responseLabel.numberOfLines = 5;
+
+    UIView *outerOrb = [UIView new];
+    outerOrb.translatesAutoresizingMaskIntoConstraints = NO;
+    outerOrb.backgroundColor = [UIColor colorWithRed:0.82 green:0.92 blue:0.84 alpha:0.7];
+    outerOrb.layer.cornerRadius = 118;
+    UIView *middleOrb = [UIView new];
+    middleOrb.translatesAutoresizingMaskIntoConstraints = NO;
+    middleOrb.backgroundColor = [UIColor colorWithRed:0.72 green:0.86 blue:0.76 alpha:0.75];
+    middleOrb.layer.cornerRadius = 92;
+    UIView *innerOrb = [UIView new];
+    innerOrb.translatesAutoresizingMaskIntoConstraints = NO;
+    innerOrb.backgroundColor = UIColor.clearColor;
+    innerOrb.layer.cornerRadius = 82;
+    innerOrb.clipsToBounds = YES;
+    self.avatarImageView = [[UIImageView alloc] initWithImage:EmotionCallAvatarImage(self.roleName, 164)];
+    self.avatarImageView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.avatarImageView.contentMode = UIViewContentModeScaleAspectFill;
+    self.avatarImageView.layer.cornerRadius = 82;
+    self.avatarImageView.clipsToBounds = YES;
+    [innerOrb addSubview:self.avatarImageView];
+    [middleOrb addSubview:innerOrb];
+    [outerOrb addSubview:middleOrb];
+    [NSLayoutConstraint activateConstraints:@[
+        [outerOrb.widthAnchor constraintEqualToConstant:236],
+        [outerOrb.heightAnchor constraintEqualToConstant:236],
+        [middleOrb.centerXAnchor constraintEqualToAnchor:outerOrb.centerXAnchor],
+        [middleOrb.centerYAnchor constraintEqualToAnchor:outerOrb.centerYAnchor],
+        [middleOrb.widthAnchor constraintEqualToConstant:184],
+        [middleOrb.heightAnchor constraintEqualToConstant:184],
+        [innerOrb.centerXAnchor constraintEqualToAnchor:middleOrb.centerXAnchor],
+        [innerOrb.centerYAnchor constraintEqualToAnchor:middleOrb.centerYAnchor],
+        [innerOrb.widthAnchor constraintEqualToConstant:164],
+        [innerOrb.heightAnchor constraintEqualToConstant:164],
+        [self.avatarImageView.leadingAnchor constraintEqualToAnchor:innerOrb.leadingAnchor],
+        [self.avatarImageView.trailingAnchor constraintEqualToAnchor:innerOrb.trailingAnchor],
+        [self.avatarImageView.topAnchor constraintEqualToAnchor:innerOrb.topAnchor],
+        [self.avatarImageView.bottomAnchor constraintEqualToAnchor:innerOrb.bottomAnchor],
+    ]];
+
+    self.muteButton = [self callButtonWithTitle:@"静音" symbol:@"mic.fill"];
+    self.speakerButton = [self callButtonWithTitle:@"扬声器" symbol:@"speaker.wave.2.fill"];
+    self.hangupButton = [self callButtonWithTitle:@"挂断" symbol:@"phone.down.fill"];
+    self.hangupButton.tintColor = UIColor.whiteColor;
+    self.hangupButton.backgroundColor = [UIColor colorWithRed:0.86 green:0.34 blue:0.28 alpha:1];
+    self.hangupButton.layer.cornerRadius = 34;
+    [self.hangupButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [self.muteButton addTarget:self action:@selector(toggleMute) forControlEvents:UIControlEventTouchUpInside];
+    [self.speakerButton addTarget:self action:@selector(toggleSpeaker) forControlEvents:UIControlEventTouchUpInside];
+    [self.hangupButton addTarget:self action:@selector(hangup) forControlEvents:UIControlEventTouchUpInside];
+    [self.muteButton.widthAnchor constraintEqualToConstant:82].active = YES;
+    [self.speakerButton.widthAnchor constraintEqualToConstant:82].active = YES;
+    [self.hangupButton.widthAnchor constraintEqualToConstant:82].active = YES;
+    [self.hangupButton.heightAnchor constraintEqualToConstant:68].active = YES;
+
+    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[self.muteButton, self.hangupButton, self.speakerButton]];
+    buttons.axis = UILayoutConstraintAxisHorizontal;
+    buttons.alignment = UIStackViewAlignmentCenter;
+    buttons.distribution = UIStackViewDistributionEqualSpacing;
+    buttons.spacing = 22;
+    buttons.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:roleLabel];
+    [self.view addSubview:outerOrb];
+    [self.view addSubview:self.statusLabel];
+    [self.view addSubview:self.transcriptLabel];
+    [self.view addSubview:self.responseLabel];
+    [self.view addSubview:hintLabel];
+    [self.view addSubview:buttons];
+    [NSLayoutConstraint activateConstraints:@[
+        [roleLabel.topAnchor constraintEqualToAnchor:self.familyContentGuide.topAnchor constant:30],
+        [roleLabel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [outerOrb.topAnchor constraintEqualToAnchor:roleLabel.bottomAnchor constant:24],
+        [outerOrb.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.statusLabel.topAnchor constraintEqualToAnchor:outerOrb.bottomAnchor constant:18],
+        [self.statusLabel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.transcriptLabel.topAnchor constraintEqualToAnchor:self.statusLabel.bottomAnchor constant:12],
+        [self.transcriptLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:28],
+        [self.transcriptLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-28],
+        [self.responseLabel.topAnchor constraintEqualToAnchor:self.transcriptLabel.bottomAnchor constant:6],
+        [self.responseLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:28],
+        [self.responseLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-28],
+        [hintLabel.topAnchor constraintEqualToAnchor:self.responseLabel.bottomAnchor constant:10],
+        [hintLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:28],
+        [hintLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-28],
+        [buttons.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [buttons.bottomAnchor constraintEqualToAnchor:self.familyContentGuide.bottomAnchor constant:-22],
+        [buttons.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:24],
+        [buttons.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-24],
+    ]];
+}
+
+- (void)startCall {
+    __weak typeof(self) weakSelf = self;
+    self.service.stateHandler = ^(NSString *state, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.statusLabel.text = error ? @"连接失败" : state;
+        });
+    };
+    self.service.textHandler = ^(NSString *text, ThingStreamPacketStreamFlag streamFlag) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self renderStreamText:text streamFlag:streamFlag];
+    };
+    self.service.eventHandler = ^(ThingStreamPacketEventType eventType) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            if (eventType == ThingStreamPacketEventTypeStart) {
+                self.transcriptLabel.text = @"实时字幕：等待你说话";
+                self.responseLabel.text = @"AI 回复：等待回应";
+            }
+        });
+    };
+    [AVAudioSession.sharedInstance requestRecordPermission:^(BOOL granted) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            if (!granted) {
+                self.statusLabel.text = @"需要麦克风权限";
+                return;
+            }
+            [self.service startLiveCallWithCompletion:^(NSError *error) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) self = weakSelf;
+                    if (!self) return;
+                    self.statusLabel.text = error ? @"连接失败" : @"正在聆听";
+                    if (error) {
+                        self.responseLabel.text = error.localizedDescription;
+                    }
+                });
+            }];
+        });
+    }];
+}
+
+- (void)renderStreamText:(NSString *)text streamFlag:(ThingStreamPacketStreamFlag)streamFlag {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *payload = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSString *bizType = [payload[@"bizType"] isKindOfClass:NSString.class] ? payload[@"bizType"] : nil;
+        NSDictionary *body = [payload[@"data"] isKindOfClass:NSDictionary.class] ? payload[@"data"] : nil;
+        if ([bizType isEqualToString:@"ASR"]) {
+            NSString *asrText = [body[@"text"] isKindOfClass:NSString.class] ? body[@"text"] : @"";
+            if (asrText.length) {
+                self.transcriptLabel.text = [NSString stringWithFormat:@"实时字幕：%@", asrText];
+            }
+            return;
+        }
+        if ([bizType isEqualToString:@"NLG"]) {
+            NSString *content = [body[@"content"] isKindOfClass:NSString.class] ? body[@"content"] : @"";
+            NSString *appendMode = [body[@"appendMode"] isKindOfClass:NSString.class] ? body[@"appendMode"] : nil;
+            if (content.length) {
+                NSString *prefix = @"AI 回复：";
+                NSString *current = self.responseLabel.text ?: @"";
+                NSString *currentContent = [current hasPrefix:prefix] ? [current substringFromIndex:prefix.length] : current;
+                BOOL append = [appendMode isEqualToString:@"append"] ||
+                    (streamFlag == ThingStreamPacketStreamFlagStreaming && currentContent.length > 0);
+                NSString *nextContent = append && ![currentContent isEqualToString:@"等待回应"]
+                    ? [currentContent stringByAppendingString:content]
+                    : content;
+                self.responseLabel.text = [prefix stringByAppendingString:nextContent];
+            }
+            return;
+        }
+        if (text.length) {
+            NSString *prefix = @"AI 回复：";
+            NSString *current = self.responseLabel.text ?: @"";
+            NSString *currentContent = [current hasPrefix:prefix] ? [current substringFromIndex:prefix.length] : current;
+            BOOL append = streamFlag == ThingStreamPacketStreamFlagStreaming && currentContent.length > 0;
+            NSString *nextContent = append && ![currentContent isEqualToString:@"等待回应"]
+                ? [currentContent stringByAppendingString:text]
+                : text;
+            self.responseLabel.text = [prefix stringByAppendingString:nextContent];
+        }
+    });
+}
+
+- (void)toggleMute {
+    self.service.muted = !self.service.isMuted;
+    NSString *title = self.service.isMuted ? @"取消静音" : @"静音";
+    [self.muteButton setTitle:title forState:UIControlStateNormal];
+    [self.muteButton setImage:[UIImage systemImageNamed:self.service.isMuted ? @"mic.slash.fill" : @"mic.fill"] forState:UIControlStateNormal];
+}
+
+- (void)toggleSpeaker {
+    self.service.ttsEnabled = !self.service.ttsEnabled;
+    NSString *title = self.service.ttsEnabled ? @"扬声器" : @"静音播放";
+    [self.speakerButton setTitle:title forState:UIControlStateNormal];
+    [self.speakerButton setImage:[UIImage systemImageNamed:self.service.ttsEnabled ? @"speaker.wave.2.fill" : @"speaker.slash.fill"] forState:UIControlStateNormal];
+}
+
+- (void)toggleSubtitles {
+    self.subtitlesEnabled = !self.subtitlesEnabled;
+    self.transcriptLabel.hidden = !self.subtitlesEnabled;
+    self.responseLabel.hidden = !self.subtitlesEnabled;
+    [self.familyNavigationRightButton setTitle:self.subtitlesEnabled ? @"字幕" : @"字幕关"
+                                      forState:UIControlStateNormal];
+    self.familyNavigationRightButton.accessibilityValue = self.subtitlesEnabled ? @"已开启" : @"已关闭";
+}
+
+- (void)hangup {
+    if (self.stopping) return;
+    self.stopping = YES;
+    self.statusLabel.text = @"正在挂断";
+    self.hangupButton.enabled = NO;
+    __weak typeof(self) weakSelf = self;
+    [self.service stopLiveCallWithCompletion:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            [self.navigationController popViewControllerAnimated:YES];
+        });
+    }];
+}
+
+- (void)dealloc {
+    [self.service stop];
+}
+
+@end
 
 @implementation EmotionChatViewController
 
@@ -141,6 +510,7 @@ static NSString *EmotionAgentShortText(NSString *text, NSUInteger maxLength) {
     self.familyNavigationRightButton.accessibilityLabel = @"TTS 播放";
     [self.familyNavigationRightButton addTarget:self action:@selector(toggleTTS) forControlEvents:UIControlEventTouchUpInside];
     [self updateTTSNavigationButton];
+    [self installCallNavigationButton];
     [self buildPage];
     [self buildRecordingOverlay];
     [self renderConversation];
@@ -171,6 +541,25 @@ static NSString *EmotionAgentShortText(NSString *text, NSUInteger maxLength) {
     self.familyNavigationRightButton.accessibilityValue = enabled ? @"已开启" : @"已关闭";
 }
 
+- (void)installCallNavigationButton {
+    UIView *navigationBar = self.familyNavigationRightButton.superview;
+    if (!navigationBar || self.callNavigationButton) return;
+    self.callNavigationButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.callNavigationButton setImage:[UIImage systemImageNamed:@"phone.fill"] forState:UIControlStateNormal];
+    self.callNavigationButton.tintColor = self.accentColor;
+    self.callNavigationButton.accessibilityIdentifier = @"emotion.call";
+    self.callNavigationButton.accessibilityLabel = @"AI 实时通话";
+    self.callNavigationButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.callNavigationButton addTarget:self action:@selector(openAICall) forControlEvents:UIControlEventTouchUpInside];
+    [navigationBar addSubview:self.callNavigationButton];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.callNavigationButton.trailingAnchor constraintEqualToAnchor:self.familyNavigationRightButton.leadingAnchor constant:-4],
+        [self.callNavigationButton.centerYAnchor constraintEqualToAnchor:self.familyNavigationRightButton.centerYAnchor],
+        [self.callNavigationButton.widthAnchor constraintEqualToConstant:44],
+        [self.callNavigationButton.heightAnchor constraintEqualToConstant:44],
+    ]];
+}
+
 - (void)toggleTTS {
     if (self.aiStreamService.isRecording || self.permissionPending) {
         return;
@@ -182,6 +571,39 @@ static NSString *EmotionAgentShortText(NSString *text, NSUInteger maxLength) {
     }
     [self updateTTSNavigationButton];
     [self showFeedback:self.agentConfiguration.ttsEnabled ? @"已开启 AI 语音播放。" : @"已关闭 AI 语音播放。"];
+}
+
+- (void)openAICall {
+    if (self.aiStreamService.isRecording || self.permissionPending) {
+        [self showFeedback:@"请先结束当前语音输入。"];
+        return;
+    }
+    NSString *solutionCode = self.agentConfiguration.solutionCode;
+    if (solutionCode.length == 0) {
+        [self showFeedback:@"请在测试配置中填写 Agent ID。"];
+        return;
+    }
+    [self.view endEditing:YES];
+    self.callNavigationButton.enabled = NO;
+    __weak typeof(self) weakSelf = self;
+    [self loadHomeId:^(long long homeId, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self = weakSelf;
+            if (!self) return;
+            self.callNavigationButton.enabled = YES;
+            if (error || homeId <= 0) {
+                [self showFeedback:error.localizedDescription ?: @"未找到当前家庭，无法建立 AI 通话。"];
+                return;
+            }
+            EmotionAgentConfiguration *configuration = self.agentConfiguration;
+            long long ownerId = configuration.ownerId.longLongValue > 0 ? configuration.ownerId.longLongValue : homeId;
+            EmotionAIStreamService *service = [self streamServiceWithConfiguration:configuration homeId:ownerId];
+            EmotionAICallViewController *controller = [[EmotionAICallViewController alloc] initWithService:service
+                                                                                                     roleName:self.roles[self.roleIndex][@"name"]];
+            controller.hidesBottomBarWhenPushed = YES;
+            [self.navigationController pushViewController:controller animated:YES];
+        });
+    }];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -723,6 +1145,18 @@ static NSString *EmotionAgentShortText(NSString *text, NSUInteger maxLength) {
     [self sendTextToAgent:text userMessage:message];
 }
 
+- (EmotionAIStreamService *)streamServiceWithConfiguration:(EmotionAgentConfiguration *)configuration
+                                                     homeId:(long long)homeId {
+    long long ownerId = configuration.ownerId.longLongValue > 0 ? configuration.ownerId.longLongValue : homeId;
+    EmotionAIStreamService *service = [[EmotionAIStreamService alloc] initWithSolutionCode:configuration.solutionCode
+                                                                               miniProgramId:configuration.miniProgramId
+                                                                                     homeId:ownerId
+                                                                                  deviceId:configuration.deviceId
+                                                                          useDeviceIdentity:configuration.useDeviceIdentity];
+    service.ttsEnabled = configuration.ttsEnabled;
+    return service;
+}
+
 - (void)prepareAIStreamService:(void (^)(NSError * _Nullable error))completion {
     EmotionAgentConfiguration *configuration = self.agentConfiguration;
     if (configuration.solutionCode.length == 0) {
@@ -751,12 +1185,7 @@ static NSString *EmotionAgentShortText(NSString *text, NSUInteger maxLength) {
               configuration.ownerId.length > 0 ? @"debug-config" : @"current-home",
               ownerId,
               homeId);
-        self.aiStreamService = [[EmotionAIStreamService alloc] initWithSolutionCode:configuration.solutionCode
-                                                                         miniProgramId:configuration.miniProgramId
-                                                                               homeId:ownerId
-                                                                            deviceId:configuration.deviceId
-                                                                    useDeviceIdentity:configuration.useDeviceIdentity];
-        self.aiStreamService.ttsEnabled = configuration.ttsEnabled;
+        self.aiStreamService = [self streamServiceWithConfiguration:configuration homeId:ownerId];
         self.aiStreamService.stateHandler = ^(NSString *state, NSError *stateError) {
             if (stateError) NSLog(@"[EmotionAIStream] %@: %@", state, stateError);
             else NSLog(@"[EmotionAIStream] %@", state);

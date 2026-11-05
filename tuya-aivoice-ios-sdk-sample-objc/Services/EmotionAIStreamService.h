@@ -21,6 +21,7 @@ typedef void (^EmotionAIStreamAudioCompletion)(NSURL * _Nullable audioURL,
 @property (nonatomic, assign, readonly, getter=isRecording) BOOL recording;
 @property (nonatomic, assign, readonly) NSTimeInterval recordingDuration;
 @property (nonatomic, assign, readonly) float recordingLevel;
+@property (nonatomic, assign, getter=isMuted) BOOL muted;
 
 - (instancetype)initWithSolutionCode:(NSString *)solutionCode
                         miniProgramId:(nullable NSString *)miniProgramId
@@ -31,6 +32,9 @@ typedef void (^EmotionAIStreamAudioCompletion)(NSURL * _Nullable audioURL,
 - (instancetype)init NS_UNAVAILABLE;
 
 - (void)startWithCompletion:(void (^)(NSError * _Nullable error))completion;
+- (void)startLiveCallWithCompletion:(void (^)(NSError * _Nullable error))completion;
+- (void)stopLiveCallWithCompletion:(void (^)(NSError * _Nullable error))completion;
+- (void)cancelLiveCall;
 - (void)sendText:(NSString *)text completion:(void (^)(NSError * _Nullable error))completion;
 - (void)startAudioRecordingWithCompletion:(void (^)(NSError * _Nullable error))completion;
 - (void)stopAudioRecordingWithCompletion:(EmotionAIStreamAudioCompletion)completion;
