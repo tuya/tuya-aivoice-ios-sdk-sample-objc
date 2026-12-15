@@ -2,6 +2,7 @@
 #import "EmotionVoiceInput.h"
 #import "EmotionAgentDiagnostics.h"
 #import "EmotionAIStreamService.h"
+#import "DeviceService.h"
 #import <ThingSmartDeviceKit/ThingSmartDeviceKit.h>
 #import <AVFoundation/AVFoundation.h>
 
@@ -78,8 +79,49 @@
 @property (nonatomic, strong, nullable) EmotionAIStreamService *aiStreamService;
 @property (nonatomic, strong, nullable) EmotionChatMessage *streamingAssistantMessage;
 @property (nonatomic, strong, nullable) EmotionChatMessage *activeVoiceMessage;
+@property (nonatomic, strong) NSMapTable<EmotionChatMessage *, UILabel *> *messageTextLabels;
+@property (nonatomic, strong) NSMapTable<EmotionChatMessage *, UILabel *> *messageStatusLabels;
 @property (nonatomic, strong) UIButton *callNavigationButton;
 @end
+
+typedef struct {
+    BOOL isJSON;
+    BOOL isASR;
+    BOOL isNLG;
+    BOOL isReplace;
+} EmotionStreamPayloadFlags;
+
+static NSString *EmotionParseStreamPayload(NSString *rawText,
+                                           ThingStreamPacketStreamFlag streamFlag,
+                                           EmotionStreamPayloadFlags *outFlags) {
+    EmotionStreamPayloadFlags flags = {NO, NO, NO, NO};
+    if (rawText.length == 0) {
+        if (outFlags) *outFlags = flags;
+        return nil;
+    }
+    NSData *data = [rawText dataUsingEncoding:NSUTF8StringEncoding];
+    id object = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![object isKindOfClass:NSDictionary.class]) {
+        if (outFlags) *outFlags = flags;
+        return rawText;
+    }
+    flags.isJSON = YES;
+    NSDictionary *json = object;
+    NSString *bizType = [json[@"bizType"] isKindOfClass:NSString.class] ? json[@"bizType"] : nil;
+    NSDictionary *body = [json[@"data"] isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+    NSString *result = nil;
+    if ([bizType isEqualToString:@"ASR"]) {
+        flags.isASR = YES;
+        result = [body[@"text"] isKindOfClass:NSString.class] ? body[@"text"] : nil;
+    } else if ([bizType isEqualToString:@"NLG"]) {
+        flags.isNLG = YES;
+        result = [body[@"content"] isKindOfClass:NSString.class] ? body[@"content"] : nil;
+        NSString *appendMode = [body[@"appendMode"] isKindOfClass:NSString.class] ? body[@"appendMode"] : nil;
+        flags.isReplace = [appendMode isEqualToString:@"replace"] || streamFlag == ThingStreamPacketStreamFlagOnlyOne;
+    }
+    if (outFlags) *outFlags = flags;
+    return result;
+}
 
 static NSDictionary *EmotionAgentResponsePayload(NSDictionary *entry) {
     id response = entry[@"response"];
@@ -390,44 +432,32 @@ static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
 
 - (void)renderStreamText:(NSString *)text streamFlag:(ThingStreamPacketStreamFlag)streamFlag {
     dispatch_async(dispatch_get_main_queue(), ^{
-        NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
-        NSDictionary *payload = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-        NSString *bizType = [payload[@"bizType"] isKindOfClass:NSString.class] ? payload[@"bizType"] : nil;
-        NSDictionary *body = [payload[@"data"] isKindOfClass:NSDictionary.class] ? payload[@"data"] : nil;
-        if ([bizType isEqualToString:@"ASR"]) {
-            NSString *asrText = [body[@"text"] isKindOfClass:NSString.class] ? body[@"text"] : @"";
-            if (asrText.length) {
-                self.transcriptLabel.text = [NSString stringWithFormat:@"实时字幕：%@", asrText];
+        EmotionStreamPayloadFlags flags;
+        NSString *parsed = EmotionParseStreamPayload(text, streamFlag, &flags);
+        if (flags.isASR) {
+            if (parsed.length) {
+                self.transcriptLabel.text = [NSString stringWithFormat:@"实时字幕：%@", parsed];
             }
             return;
         }
-        if ([bizType isEqualToString:@"NLG"]) {
-            NSString *content = [body[@"content"] isKindOfClass:NSString.class] ? body[@"content"] : @"";
-            NSString *appendMode = [body[@"appendMode"] isKindOfClass:NSString.class] ? body[@"appendMode"] : nil;
-            if (content.length) {
-                NSString *prefix = @"AI 回复：";
-                NSString *current = self.responseLabel.text ?: @"";
-                NSString *currentContent = [current hasPrefix:prefix] ? [current substringFromIndex:prefix.length] : current;
-                BOOL append = [appendMode isEqualToString:@"append"] ||
-                    (streamFlag == ThingStreamPacketStreamFlagStreaming && currentContent.length > 0);
-                NSString *nextContent = append && ![currentContent isEqualToString:@"等待回应"]
-                    ? [currentContent stringByAppendingString:content]
-                    : content;
-                self.responseLabel.text = [prefix stringByAppendingString:nextContent];
-            }
-            return;
-        }
-        if (text.length) {
-            NSString *prefix = @"AI 回复：";
-            NSString *current = self.responseLabel.text ?: @"";
-            NSString *currentContent = [current hasPrefix:prefix] ? [current substringFromIndex:prefix.length] : current;
-            BOOL append = streamFlag == ThingStreamPacketStreamFlagStreaming && currentContent.length > 0;
-            NSString *nextContent = append && ![currentContent isEqualToString:@"等待回应"]
-                ? [currentContent stringByAppendingString:text]
-                : text;
-            self.responseLabel.text = [prefix stringByAppendingString:nextContent];
-        }
+        NSString *content = (flags.isNLG || !flags.isJSON) ? parsed : nil;
+        if (content.length == 0) return;
+
+        NSString *prefix = @"AI 回复：";
+        NSString *current = self.responseLabel.text ?: @"";
+        NSString *currentContent = [current hasPrefix:prefix] ? [current substringFromIndex:prefix.length] : current;
+        BOOL append = !flags.isReplace && currentContent.length > 0 && ![currentContent isEqualToString:@"等待回应"];
+        NSString *nextContent = append ? [currentContent stringByAppendingString:content] : content;
+        self.responseLabel.text = [prefix stringByAppendingString:nextContent];
     });
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    if ((self.isMovingFromParentViewController || self.isBeingDismissed) && !self.stopping) {
+        self.stopping = YES;
+        [self.service stopLiveCallWithCompletion:nil];
+    }
 }
 
 - (void)toggleMute {
@@ -996,6 +1026,13 @@ static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
         [self.messagesStack removeArrangedSubview:view];
         [view removeFromSuperview];
     }
+    if (!self.messageTextLabels) {
+        self.messageTextLabels = [NSMapTable strongToWeakObjectsMapTable];
+        self.messageStatusLabels = [NSMapTable strongToWeakObjectsMapTable];
+    } else {
+        [self.messageTextLabels removeAllObjects];
+        [self.messageStatusLabels removeAllObjects];
+    }
     UILabel *welcome = [self label:@"在这里，慢慢说。" size:28 weight:UIFontWeightSemibold color:self.inkColor];
     welcome.accessibilityTraits |= UIAccessibilityTraitHeader;
     UILabel *greeting = [self label:role[@"greeting"] size:16 weight:UIFontWeightRegular color:self.mutedColor];
@@ -1017,16 +1054,24 @@ static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
         bubble.layoutMargins = UIEdgeInsetsMake(14, 16, 14, 16);
         bubble.layoutMarginsRelativeArrangement = YES;
         if (message.audioURL) {
-            UIButton *audio = [self button:[NSString stringWithFormat:@"语音 · %.0f 秒", ceil(message.duration)] symbol:@"play.fill" action:@selector(playMessageAudio:)];
+            BOOL isPlaying = self.playingURL && [self.playingURL isEqual:message.audioURL];
+            UIButton *audio = [self button:[NSString stringWithFormat:@"语音 · %.0f 秒", ceil(message.duration)]
+                                    symbol:isPlaying ? @"stop.fill" : @"play.fill"
+                                    action:@selector(playMessageAudio:)];
             audio.tag = [self.currentMessages indexOfObject:message];
             audio.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
             audio.accessibilityLabel = [NSString stringWithFormat:@"播放语音，%.0f秒", ceil(message.duration)];
+            if (isPlaying) { self.playingButton = audio; }
             [bubble addArrangedSubview:audio];
         }
-        if (message.text.length) { [bubble addArrangedSubview:[self label:message.text size:16 weight:UIFontWeightRegular color:self.inkColor]]; }
+        UILabel *textLabel = [self label:message.text ?: @"" size:16 weight:UIFontWeightRegular color:self.inkColor];
+        textLabel.hidden = message.text.length == 0;
+        [bubble addArrangedSubview:textLabel];
+        [self.messageTextLabels setObject:textLabel forKey:message];
         NSString *statusText = message.assistant ? (message.pending ? @"智能体回复中…" : @"智能体") : (message.status ?: @"已发送");
         UILabel *status = [self label:statusText size:12 weight:UIFontWeightRegular color:self.mutedColor];
         [bubble addArrangedSubview:status];
+        [self.messageStatusLabels setObject:status forKey:message];
         UIView *row = [UIView new];
         [row addSubview:bubble];
         [NSLayoutConstraint activateConstraints:@[
@@ -1038,6 +1083,21 @@ static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
         ]];
         [self.messagesStack addArrangedSubview:row];
     }
+    [self scrollToLatest];
+}
+
+/// O(1) incremental update for a single message bubble during streaming, avoiding full stack teardown.
+- (void)updateRenderedMessage:(EmotionChatMessage *)message {
+    if (!message) return;
+    UILabel *textLabel = [self.messageTextLabels objectForKey:message];
+    UILabel *statusLabel = [self.messageStatusLabels objectForKey:message];
+    if (!textLabel || !statusLabel) {
+        [self renderConversation];
+        return;
+    }
+    textLabel.text = message.text ?: @"";
+    textLabel.hidden = message.text.length == 0;
+    statusLabel.text = message.assistant ? (message.pending ? @"智能体回复中…" : @"智能体") : (message.status ?: @"已发送");
     [self scrollToLatest];
 }
 
@@ -1090,6 +1150,7 @@ static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
 
 - (void)selectRoleAtIndex:(NSUInteger)index {
     if (index >= self.roles.count) { return; }
+    self.operationGeneration++;
     [self stopPlayback];
     [self.aiStreamService stop];
     self.aiStreamService = nil;
@@ -1185,20 +1246,25 @@ static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
               configuration.ownerId.length > 0 ? @"debug-config" : @"current-home",
               ownerId,
               homeId);
+        NSUInteger sessionGeneration = self.operationGeneration;
         self.aiStreamService = [self streamServiceWithConfiguration:configuration homeId:ownerId];
         self.aiStreamService.stateHandler = ^(NSString *state, NSError *stateError) {
             if (stateError) NSLog(@"[EmotionAIStream] %@: %@", state, stateError);
             else NSLog(@"[EmotionAIStream] %@", state);
         };
         self.aiStreamService.textHandler = ^(NSString *responseText, ThingStreamPacketStreamFlag streamFlag) {
-            [weakSelf appendAgentText:responseText streamFlag:streamFlag];
+            typeof(self) strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.operationGeneration != sessionGeneration) return;
+            [strongSelf appendAgentText:responseText streamFlag:streamFlag];
         };
         self.aiStreamService.eventHandler = ^(ThingStreamPacketEventType eventType) {
+            typeof(self) strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.operationGeneration != sessionGeneration) return;
             if (eventType == ThingStreamPacketEventTypeEnd || eventType == ThingStreamPacketEventTypeChatBreak) {
-                EmotionChatMessage *message = weakSelf.streamingAssistantMessage;
+                EmotionChatMessage *message = strongSelf.streamingAssistantMessage;
                 message.pending = NO;
-                [weakSelf renderConversation];
-                weakSelf.streamingAssistantMessage = nil;
+                [strongSelf updateRenderedMessage:message];
+                strongSelf.streamingAssistantMessage = nil;
             }
         };
         start();
@@ -1212,19 +1278,21 @@ static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
         if (!self) return;
         if (error) {
             userMessage.status = @"连接失败";
-            [self renderConversation];
+            [self updateRenderedMessage:userMessage];
             [self showFeedback:[NSString stringWithFormat:@"AI 通道失败：%@", error.localizedDescription ?: @"未知错误"]];
             return;
         }
         [self.aiStreamService sendText:text completion:^(NSError *sendError) {
             dispatch_async(dispatch_get_main_queue(), ^{
+                typeof(self) strongSelf = weakSelf;
+                if (!strongSelf) return;
                 if (sendError) {
                     userMessage.status = @"发送失败";
-                    [self renderConversation];
-                    [self showFeedback:[NSString stringWithFormat:@"AI 请求失败：%@", sendError.localizedDescription ?: @"未知错误"]];
+                    [strongSelf updateRenderedMessage:userMessage];
+                    [strongSelf showFeedback:[NSString stringWithFormat:@"AI 请求失败：%@", sendError.localizedDescription ?: @"未知错误"]];
                 } else {
                     userMessage.status = @"已发送";
-                    [self renderConversation];
+                    [strongSelf updateRenderedMessage:userMessage];
                 }
             });
         }];
@@ -1232,52 +1300,39 @@ static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
 }
 
 - (void)loadHomeId:(void (^)(long long homeId, NSError * _Nullable error))completion {
-    ThingSmartHomeManager *manager = [ThingSmartHomeManager new];
-    [manager getHomeListWithSuccess:^(NSArray<ThingSmartHomeModel *> *homes) {
-        ThingSmartHomeModel *home = homes.firstObject;
-        if (!home || home.homeId <= 0) {
-            NSError *error = [NSError errorWithDomain:@"emotion-chat" code:1 userInfo:@{NSLocalizedDescriptionKey: @"当前账号没有可用家庭"}];
-            completion(0, error);
-            return;
-        }
-        completion(home.homeId, nil);
-    } failure:^(NSError *error) {
-        completion(0, error);
-    }];
+    [[DeviceService sharedInstance] resolveCurrentHomeIdWithCompletion:completion];
 }
 
 - (void)appendAgentText:(NSString *)rawText streamFlag:(ThingStreamPacketStreamFlag)streamFlag {
-    if (rawText.length == 0) return;
-    NSData *data = [rawText dataUsingEncoding:NSUTF8StringEncoding];
-    id object = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    if (![object isKindOfClass:NSDictionary.class]) return;
-    NSDictionary *json = object;
-    NSString *bizType = [json[@"bizType"] isKindOfClass:NSString.class] ? json[@"bizType"] : nil;
-    NSDictionary *payload = [json[@"data"] isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
-    if ([bizType isEqualToString:@"ASR"]) {
-        NSString *asrText = [payload[@"text"] isKindOfClass:NSString.class] ? payload[@"text"] : nil;
-        if (asrText.length && self.activeVoiceMessage) {
-            self.activeVoiceMessage.text = asrText;
-            [self renderConversation];
+    EmotionStreamPayloadFlags flags;
+    NSString *content = EmotionParseStreamPayload(rawText, streamFlag, &flags);
+    if (!flags.isJSON || content.length == 0) return;
+    if (flags.isASR) {
+        if (self.activeVoiceMessage) {
+            self.activeVoiceMessage.text = content;
+            [self updateRenderedMessage:self.activeVoiceMessage];
         }
         return;
     }
-    if (![bizType isEqualToString:@"NLG"]) return;
-    NSString *content = [payload[@"content"] isKindOfClass:NSString.class] ? payload[@"content"] : nil;
-    if (content.length == 0) return;
+    if (!flags.isNLG) return;
+    BOOL createdNewBubble = NO;
     if (!self.streamingAssistantMessage) {
         self.streamingAssistantMessage = [EmotionChatMessage new];
         self.streamingAssistantMessage.assistant = YES;
         self.streamingAssistantMessage.pending = YES;
         [self.currentMessages addObject:self.streamingAssistantMessage];
+        createdNewBubble = YES;
     }
-    NSString *appendMode = [payload[@"appendMode"] isKindOfClass:NSString.class] ? payload[@"appendMode"] : nil;
-    if ([appendMode isEqualToString:@"replace"] || streamFlag == ThingStreamPacketStreamFlagOnlyOne) {
+    if (flags.isReplace) {
         self.streamingAssistantMessage.text = content;
     } else {
         self.streamingAssistantMessage.text = [self.streamingAssistantMessage.text ?: @"" stringByAppendingString:content];
     }
-    [self renderConversation];
+    if (createdNewBubble) {
+        [self renderConversation];
+    } else {
+        [self updateRenderedMessage:self.streamingAssistantMessage];
+    }
 }
 
 #pragma mark - Input and recording
@@ -1360,6 +1415,8 @@ static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
         [self prepareAIStreamService:^(NSError *error) {
             typeof(self) self = weakSelf;
             if (!self || generation != self.operationGeneration) { return; }
+            BOOL stillHolding = self.recordGesture.state == UIGestureRecognizerStateBegan || self.recordGesture.state == UIGestureRecognizerStateChanged;
+            if (requiresHold && !stillHolding) { return; }
             if (error) {
                 [self showFeedback:error.localizedDescription ?: @"无法连接 AI，请重试。"];
                 return;
@@ -1374,6 +1431,14 @@ static UIImage *EmotionCallAvatarImage(NSString *roleName, CGFloat side) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     typeof(self) self = weakSelf;
                     if (!self || generation != self.operationGeneration) { return; }
+                    BOOL holdingNow = self.recordGesture.state == UIGestureRecognizerStateBegan || self.recordGesture.state == UIGestureRecognizerStateChanged;
+                    if (requiresHold && !holdingNow) {
+                        [self.aiStreamService cancelAudioRecording];
+                        [self.currentMessages removeObject:message];
+                        if (self.activeVoiceMessage == message) { self.activeVoiceMessage = nil; }
+                        [self renderConversation];
+                        return;
+                    }
                     if (startError) {
                         [self.currentMessages removeObject:message];
                         if (self.activeVoiceMessage == message) { self.activeVoiceMessage = nil; }

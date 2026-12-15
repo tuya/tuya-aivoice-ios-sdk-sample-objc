@@ -59,8 +59,10 @@
 - (void)restoreSession {
     if (!self.previousCategory) { return; }
     AVAudioSession *session = AVAudioSession.sharedInstance;
-    [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
     [session setCategory:self.previousCategory mode:self.previousMode options:self.previousOptions error:nil];
+    if (![self.previousCategory isEqualToString:AVAudioSessionCategoryPlayAndRecord]) {
+        [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
+    }
     self.previousCategory = nil;
 }
 

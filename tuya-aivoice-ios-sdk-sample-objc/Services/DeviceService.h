@@ -18,6 +18,11 @@ typedef void(^DeviceFailureBlock)(NSError *error);
 + (instancetype)sharedInstance;
 
 /**
+ * 统一解析当前家庭 ID（优先读取 ThingFamilyProtocol，缺失时回退 ThingSmartHomeManager）。
+ */
+- (void)resolveCurrentHomeIdWithCompletion:(void (^)(long long homeId, NSError * _Nullable error))completion;
+
+/**
  * 获取当前家庭下的设备列表
  * @param success 成功回调，返回设备列表
  * @param failure 失败回调

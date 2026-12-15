@@ -5,6 +5,7 @@
 
 #import "NativeSDKViewController.h"
 #import "NativeAudioService.h"
+#import "NativeAudioWaveformView.h"
 #import "NativeRecordListViewController.h"
 #import "FaceToFaceTranslationViewController.h"
 #import "DeviceService.h"
@@ -12,44 +13,13 @@
 #import <ThingAudioRecordInterface/ThingAudioRecordInterface.h>
 #import <math.h>
 
-/// 振幅立柱最大数量；与立柱宽度配合填满屏幕宽度，参考 Apple 语音备忘录密度。
-static const NSUInteger kNativeSDKMaxAmplitudeCount = 240;
 static const NSUInteger kNativeSDKMaxLogCount = 100;
-/// 单根振幅立柱之间的水平间距。
-static const CGFloat kNativeSDKWaveformBarSpacing = 2.0;
-/// 振幅立柱最小宽度。
-static const CGFloat kNativeSDKWaveformBarMinWidth = 3.0;
-/// 振幅归一化下限，静音时也保留最小可见高度。
-static const CGFloat kNativeSDKWaveformFloor = 0.06;
-/// 振幅立柱占视图高度的比例（接近满高）。
-static const CGFloat kNativeSDKWaveformHeightRatio = 1.0;
 
 /// 手机麦克风的 deviceId 约定，设备列表中每台设备的 deviceId 为其 devId。
 static NSString * const kNativeSDKPhoneMicDeviceId = @"PHONE";
 
-/// 可选语种表：{代码, 展示名}，覆盖涂鸦 AI 语音常用语种。索引顺序即 ActionSheet 展示顺序。
 static NSArray<NSDictionary<NSString *, NSString *> *> *kNativeSDKLanguages(void) {
-    static dispatch_once_t once;
-    static NSArray *languages = nil;
-    dispatch_once(&once, ^{
-        languages = @[
-            @{@"code": @"zh", @"name": @"中文"},
-            @{@"code": @"en", @"name": @"英语"},
-            @{@"code": @"ja", @"name": @"日语"},
-            @{@"code": @"ko", @"name": @"韩语"},
-            @{@"code": @"fr", @"name": @"法语"},
-            @{@"code": @"de", @"name": @"德语"},
-            @{@"code": @"es", @"name": @"西班牙语"},
-            @{@"code": @"ru", @"name": @"俄语"},
-            @{@"code": @"it", @"name": @"意大利语"},
-            @{@"code": @"pt", @"name": @"葡萄牙语"},
-            @{@"code": @"th", @"name": @"泰语"},
-            @{@"code": @"vi", @"name": @"越南语"},
-            @{@"code": @"ar", @"name": @"阿拉伯语"},
-            @{@"code": @"hi", @"name": @"印地语"},
-        ];
-    });
-    return languages;
+    return [NativeAudioService supportedLanguages];
 }
 
 @interface NativeSDKViewController () <ThingAudioRecordManagerDelegate>
@@ -79,11 +49,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *kNativeSDKLanguages(void
 @property (nonatomic, strong) UILabel *stateLabel;
 @property (nonatomic, strong) UILabel *durationLabel;
 @property (nonatomic, strong) UILabel *taskLabel;
-@property (nonatomic, strong) UIView *waveformView;
-/// 振幅立柱图层（每根一根 CALayer），仿 Apple 语音备忘录风格。
-@property (nonatomic, strong) NSMutableArray<CALayer *> *waveformBars;
-/// 已创建立柱的累计宽度（含间距），用于 layout 时复算。
-@property (nonatomic, assign) CGFloat waveformBarWidth;
+@property (nonatomic, strong) NativeAudioWaveformView *waveformView;
 @property (nonatomic, strong) UIButton *startButton;
 @property (nonatomic, strong) UIButton *pauseButton;
 @property (nonatomic, strong) UIButton *stopButton;
@@ -95,7 +61,6 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *kNativeSDKLanguages(void
 @property (nonatomic, assign) BOOL operationPending;
 @property (nonatomic, assign) long elapsedMilliseconds;
 @property (nonatomic, strong, nullable) NSTimer *durationTimer;
-@property (nonatomic, strong) NSMutableArray<NSNumber *> *amplitudes;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *asrTexts;
 @property (nonatomic, strong) NSMutableArray<NSString *> *asrOrder;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *translateTexts;
@@ -121,8 +86,6 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *kNativeSDKLanguages(void
     self.selectedTargetLanguage = @"en";
     self.selectedTTSPlaybackMode = ThingAudioTtsPlaybackModeImmediate;
     self.recordState = ThingAudioRecordStateUnknown;
-    self.amplitudes = [NSMutableArray array];
-    self.waveformBars = [NSMutableArray array];
     self.asrTexts = [NSMutableDictionary dictionary];
     self.asrOrder = [NSMutableArray array];
     self.translateTexts = [NSMutableDictionary dictionary];
@@ -143,9 +106,11 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *kNativeSDKLanguages(void
     [self loadDevices];
 }
 
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    [self relayoutWaveformBars];
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    if (self.isMovingFromParentViewController || self.isBeingDismissed) {
+        [self stopDurationTimer];
+    }
 }
 
 - (void)dealloc {
@@ -254,7 +219,14 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *kNativeSDKLanguages(void
     [stateStack addArrangedSubview:self.taskLabel];
     [self.contentStack addArrangedSubview:[self cardWithTitle:@"录音状态" content:stateStack]];
 
-    self.waveformView = [[UIView alloc] init];
+    self.waveformView = [[NativeAudioWaveformView alloc] init];
+    self.waveformView.maxBarCount = 240;
+    self.waveformView.barColor = UIColor.systemBlueColor;
+    self.waveformView.floorRatio = 0.06;
+    self.waveformView.heightRatio = 1.0;
+    self.waveformView.barSpacing = 2.0;
+    self.waveformView.minBarWidth = 3.0;
+    self.waveformView.rightAligned = YES;
     self.waveformView.backgroundColor = [UIColor.secondarySystemBackgroundColor colorWithAlphaComponent:0.8];
     self.waveformView.layer.cornerRadius = 10;
     self.waveformView.clipsToBounds = YES;
@@ -1027,23 +999,23 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *kNativeSDKLanguages(void
 
 - (void)startDurationTimer {
     [self stopDurationTimer];
-    self.durationTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
-                                                         target:self
-                                                       selector:@selector(durationTimerFired:)
-                                                       userInfo:nil
-                                                        repeats:YES];
+    __weak typeof(self) weakSelf = self;
+    self.durationTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer * _Nonnull timer) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) {
+            [timer invalidate];
+            return;
+        }
+        if (self.recordState == ThingAudioRecordStateOngoing) {
+            self.elapsedMilliseconds += 1000;
+            [self updateDurationLabel];
+        }
+    }];
 }
 
 - (void)stopDurationTimer {
     [self.durationTimer invalidate];
     self.durationTimer = nil;
-}
-
-- (void)durationTimerFired:(NSTimer *)timer {
-    if (self.recordState == ThingAudioRecordStateOngoing) {
-        self.elapsedMilliseconds += 1000;
-        [self updateDurationLabel];
-    }
 }
 
 - (void)updateDurationLabel {
@@ -1052,71 +1024,11 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *kNativeSDKLanguages(void
 }
 
 - (void)addAmplitude:(double)amplitude {
-    // 归一化：过载值压缩到 1.0；极小值抬到最小可见高度，避免静音时柱子完全消失。
-    double normalized = fabs(amplitude);
-    if (normalized > 1.0) normalized = MIN(normalized / 100.0, 1.0);
-    normalized = MAX(normalized, kNativeSDKWaveformFloor);
-
-    [self.amplitudes addObject:@(normalized)];
-    if (self.amplitudes.count > kNativeSDKMaxAmplitudeCount) {
-        [self.amplitudes removeObjectAtIndex:0];
-    }
-    [self syncWaveformBarsToAmplitudes];
-    [self relayoutWaveformBars];
-}
-
-#pragma mark - Waveform rendering (Apple 语音备忘录风格立柱)
-
-/// 同步立柱图层数量与 amplitudes 一一对应；amplitudes 滚动截断时同步丢弃队首图层。
-- (void)syncWaveformBarsToAmplitudes {
-    while (self.waveformBars.count < self.amplitudes.count) {
-        CALayer *bar = [CALayer layer];
-        bar.backgroundColor = UIColor.systemBlueColor.CGColor;
-        bar.cornerRadius = 1.5;
-        bar.anchorPoint = CGPointMake(0.5, 0.5);
-        [self.waveformView.layer addSublayer:bar];
-        [self.waveformBars addObject:bar];
-    }
-    while (self.waveformBars.count > self.amplitudes.count) {
-        CALayer *bar = self.waveformBars.firstObject;
-        [bar removeFromSuperlayer];
-        [self.waveformBars removeObjectAtIndex:0];
-    }
-}
-
-/// 单次遍历：依据 amplitudes 重排所有立柱的 width / height / position。
-/// 末根贴右边对齐，整组随新数据到来向左滚动；视图未布局完成时跳过，等 viewDidLayoutSubviews 触发。
-- (void)relayoutWaveformBars {
-    CGRect bounds = self.waveformView.bounds;
-    if (CGRectIsEmpty(bounds) || self.waveformBars.count == 0) return;
-
-    NSUInteger count = self.waveformBars.count;
-    CGFloat available = CGRectGetWidth(bounds);
-    // 总间距 = (count - 1) * spacing；柱宽 = 剩余空间均分，最小不低于 kNativeSDKWaveformBarMinWidth。
-    CGFloat totalSpacing = MAX(0, (CGFloat)(count - 1)) * kNativeSDKWaveformBarSpacing;
-    CGFloat barWidth = MAX(kNativeSDKWaveformBarMinWidth, (available - totalSpacing) / (CGFloat)count);
-    self.waveformBarWidth = barWidth;
-
-    CGFloat viewHeight = CGRectGetHeight(bounds);
-    CGFloat centerY = CGRectGetMidY(bounds);
-    // 整组右对齐：末根中心 x = width - barWidth/2，向前递减 (barWidth + spacing)。
-    CGFloat stride = barWidth + kNativeSDKWaveformBarSpacing;
-    CGFloat lastCenterX = CGRectGetMaxX(bounds) - barWidth / 2.0;
-
-    [self.waveformBars enumerateObjectsUsingBlock:^(CALayer *bar, NSUInteger idx, BOOL *stop) {
-        double value = idx < self.amplitudes.count ? self.amplitudes[idx].doubleValue : kNativeSDKWaveformFloor;
-        // 中线镜像：高度按归一化值 × 视图高度 × 比例，最小不低于柱宽（保证最矮也呈方块）。
-        CGFloat height = MAX(barWidth, round(value * viewHeight * kNativeSDKWaveformHeightRatio));
-        CGFloat centerX = lastCenterX - ((CGFloat)(count - 1 - idx)) * stride;
-        bar.bounds = CGRectMake(0, 0, barWidth, height);
-        bar.position = CGPointMake(centerX, centerY);
-    }];
+    [self.waveformView appendAmplitude:amplitude];
 }
 
 - (void)redrawWaveform {
-    // 清空或重建：同步图层到当前 amplitudes 后统一重排。
-    [self syncWaveformBarsToAmplitudes];
-    [self relayoutWaveformBars];
+    [self.waveformView reset];
 }
 
 #pragma mark - Record listener
@@ -1237,7 +1149,6 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *kNativeSDKLanguages(void
 #pragma mark - Messages and logs
 
 - (void)resetResultViews {
-    [self.amplitudes removeAllObjects];
     [self.asrTexts removeAllObjects];
     [self.asrOrder removeAllObjects];
     [self.translateTexts removeAllObjects];
@@ -1253,8 +1164,12 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *kNativeSDKLanguages(void
 
 - (void)appendLog:(NSString *)message {
     if (message.length == 0) return;
-    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
-    formatter.dateFormat = @"HH:mm:ss.SSS";
+    static NSDateFormatter *formatter = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        formatter = [[NSDateFormatter alloc] init];
+        formatter.dateFormat = @"HH:mm:ss.SSS";
+    });
     [self.eventLogs addObject:[NSString stringWithFormat:@"[%@] %@", [formatter stringFromDate:NSDate.date], message]];
     if (self.eventLogs.count > kNativeSDKMaxLogCount) [self.eventLogs removeObjectAtIndex:0];
     self.logTextView.textColor = UIColor.labelColor;

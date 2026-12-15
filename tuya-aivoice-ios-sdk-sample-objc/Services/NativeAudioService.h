@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class ThingAudioRecordSearchMixResultItem;
 @protocol ThingAudioRecordManagerDelegate;
 @protocol ThingAudioRecordSyncManagerDelegate;
+@protocol ThingAudioDetectManagerNativeProtocol;
 
 /// 失败回调类型。
 typedef void(^NativeAudioFailure)(NSError *error);
@@ -26,6 +27,18 @@ typedef void(^NativeAudioProcessProgress)(double progress, int status);
 @interface NativeAudioService : NSObject
 
 + (instancetype)sharedInstance;
+- (instancetype)initWithManager:(id<ThingAudioDetectManagerNativeProtocol>)manager NS_DESIGNATED_INITIALIZER;
+
+#pragma mark - Shared domain helpers
+
+/// 常用语种表：{@"code": ..., @"name": ...}。
++ (NSArray<NSDictionary<NSString *, NSString *> *> *)supportedLanguages;
+/// 根据语言代码返回展示名（未命中时回退代码本身）。
++ (NSString *)languageDisplayNameForCode:(NSString *)code;
+/// 返回 TTS 播报模式文案。
++ (NSString *)ttsPlaybackModeTitle:(ThingAudioTtsPlaybackMode)mode;
+/// 请求麦克风权限并在主线程回调结果。
++ (void)requestMicrophonePermissionWithCompletion:(void (^)(BOOL granted))completion;
 
 #pragma mark - Recording control
 
@@ -116,15 +129,6 @@ typedef void(^NativeAudioProcessProgress)(double progress, int status);
                         success:(nullable void(^)(NSString * _Nullable taskId))success
                        progress:(nullable NativeAudioProcessProgress)progress
                         failure:(nullable NativeAudioFailure)failure;
-
-/// 发起离线处理任务。taskType: 0 转写，1 总结，2 翻译。
-- (void)processRecordWithFileId:(long long)fileId
-                       recordId:(NSString *)recordId
-                       taskType:(NSInteger)taskType
-                translationLang:(nullable NSString *)translationLang
-                        success:(nullable void(^)(NSString * _Nullable taskId))success
-                        progress:(nullable NativeAudioProcessProgress)progress
-                         failure:(nullable NativeAudioFailure)failure;
 
 @end
 

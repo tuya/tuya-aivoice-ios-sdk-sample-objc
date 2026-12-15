@@ -27,27 +27,7 @@ static NSString * const kFaceToFacePhoneDeviceId = @"PHONE";
 @end
 
 static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void) {
-    static NSArray *languages = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        languages = @[
-            @{@"code": @"zh", @"name": @"中文"},
-            @{@"code": @"en", @"name": @"英语"},
-            @{@"code": @"ja", @"name": @"日语"},
-            @{@"code": @"ko", @"name": @"韩语"},
-            @{@"code": @"fr", @"name": @"法语"},
-            @{@"code": @"de", @"name": @"德语"},
-            @{@"code": @"es", @"name": @"西班牙语"},
-            @{@"code": @"ru", @"name": @"俄语"},
-            @{@"code": @"it", @"name": @"意大利语"},
-            @{@"code": @"pt", @"name": @"葡萄牙语"},
-            @{@"code": @"th", @"name": @"泰语"},
-            @{@"code": @"vi", @"name": @"越南语"},
-            @{@"code": @"ar", @"name": @"阿拉伯语"},
-            @{@"code": @"hi", @"name": @"印地语"},
-        ];
-    });
-    return languages;
+    return [NativeAudioService supportedLanguages];
 }
 
 @interface FaceToFaceTranslationViewController () <ThingAudioRecordManagerDelegate, AVAudioPlayerDelegate>
@@ -58,7 +38,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
 @property (nonatomic, copy) NSString *leftLanguage;
 @property (nonatomic, copy) NSString *rightLanguage;
 
-@property (nonatomic, copy, nullable) NSString *listenerDeviceId;
+@property (nonatomic, strong) NSMutableSet<NSString *> *boundListenerDeviceIds;
 @property (nonatomic, copy, nullable) NSString *activeDeviceId;
 @property (nonatomic, strong) NSMutableOrderedSet<NSString *> *sessionDeviceIds;
 @property (nonatomic, assign) ThingAudioRecordState recordState;
@@ -125,6 +105,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
     self.rightLanguage = @"en";
     self.recordState = ThingAudioRecordStateUnknown;
     self.activeSpeaker = -1;
+    self.boundListenerDeviceIds = [NSMutableSet set];
     self.sessionDeviceIds = [NSMutableOrderedSet orderedSet];
     self.asrLabels = [NSMutableDictionary dictionary];
     self.translationLabels = [NSMutableDictionary dictionary];
@@ -372,17 +353,21 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
 - (void)loadDevices {
     __weak typeof(self) weakSelf = self;
     [[DeviceService sharedInstance] getDeviceListWithSuccess:^(NSArray<ThingSmartDeviceModel *> * _Nullable deviceList) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        self.devices = deviceList ?: @[];
-        self.deviceHintLabel.hidden = self.devices.count > 0;
-        self.deviceHintLabel.text = self.devices.count > 0 ? @"" : @"当前没有可用设备，仍可使用手机麦克风和手机扬声器。";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.devices = deviceList ?: @[];
+            self.deviceHintLabel.hidden = self.devices.count > 0;
+            self.deviceHintLabel.text = self.devices.count > 0 ? @"" : @"当前没有可用设备，仍可使用手机麦克风和手机扬声器。";
+        });
     } failure:^(NSError *error) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        self.devices = @[];
-        self.deviceHintLabel.text = [NSString stringWithFormat:@"设备加载失败：%@", error.localizedDescription ?: @"未知错误"];
-        self.deviceHintLabel.hidden = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.devices = @[];
+            self.deviceHintLabel.text = [NSString stringWithFormat:@"设备加载失败：%@", error.localizedDescription ?: @"未知错误"];
+            self.deviceHintLabel.hidden = NO;
+        });
     }];
 }
 
@@ -818,16 +803,16 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
 #pragma mark - Listener
 
 - (void)bindListenerToDeviceId:(NSString *)deviceId {
-    if (deviceId.length == 0 || [self.listenerDeviceId isEqualToString:deviceId]) return;
-    [self unbindListener];
+    if (deviceId.length == 0 || [self.boundListenerDeviceIds containsObject:deviceId]) return;
     [[NativeAudioService sharedInstance] addRecordListener:self deviceId:deviceId];
-    self.listenerDeviceId = deviceId;
+    [self.boundListenerDeviceIds addObject:deviceId];
 }
 
 - (void)unbindListener {
-    if (self.listenerDeviceId.length == 0) return;
-    [[NativeAudioService sharedInstance] removeRecordListener:self deviceId:self.listenerDeviceId];
-    self.listenerDeviceId = nil;
+    for (NSString *deviceId in self.boundListenerDeviceIds) {
+        [[NativeAudioService sharedInstance] removeRecordListener:self deviceId:deviceId];
+    }
+    [self.boundListenerDeviceIds removeAllObjects];
 }
 
 - (void)record:(NSString *)deviceId didFinishWithError:(NSError *)error {
@@ -890,7 +875,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
             self.translationLabels[key].text = result.translateText;
             self.translationLabels[key].textColor = speaker == 0 ? UIColor.systemBlueColor : UIColor.systemOrangeColor;
         }
-        [self updateTTSPlaybackButtons];
+        [self updateTTSPlaybackButtonForKey:key];
 
         BOOL recognitionCancelled = recognitionPhase && result.status == ThingAudioRecordProcessStatusCancel;
         BOOL recognizedSentenceEnded = recognitionPhase &&
@@ -1027,14 +1012,31 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
 
 #pragma mark - Message TTS playback
 
-- (void)updateTTSPlaybackButtons {
+- (void)updateTTSPlaybackButtonForKey:(NSString *)key {
+    UIButton *button = self.ttsButtons[key];
+    if (!button) return;
+    static UIImage *stopIcon = nil;
+    static UIImage *playIcon = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        stopIcon = [UIImage systemImageNamed:@"stop.fill"];
+        playIcon = [UIImage systemImageNamed:@"speaker.wave.2.fill"];
+    });
     BOOL enabled = !self.operationPending && self.recordState != ThingAudioRecordStateOngoing;
-    for (NSString *key in self.ttsButtons) {
-        UIButton *button = self.ttsButtons[key];
+    BOOL playing = [self.playingBubbleKey isEqualToString:key];
+    if (button.enabled != enabled) {
         button.enabled = enabled;
-        BOOL playing = [self.playingBubbleKey isEqualToString:key];
-        [button setImage:[UIImage systemImageNamed:playing ? @"stop.fill" : @"speaker.wave.2.fill"] forState:UIControlStateNormal];
-        button.accessibilityLabel = playing ? @"停止此消息的 TTS" : @"播放此消息的 TTS";
+    }
+    UIImage *targetImage = playing ? stopIcon : playIcon;
+    if ([button imageForState:UIControlStateNormal] != targetImage) {
+        [button setImage:targetImage forState:UIControlStateNormal];
+    }
+    button.accessibilityLabel = playing ? @"停止此消息的 TTS" : @"播放此消息的 TTS";
+}
+
+- (void)updateTTSPlaybackButtons {
+    for (NSString *key in self.ttsButtons) {
+        [self updateTTSPlaybackButtonForKey:key];
     }
 }
 

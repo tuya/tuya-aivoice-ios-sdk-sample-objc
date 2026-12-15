@@ -10,18 +10,8 @@
 #import <ThingModuleManager/ThingModuleManager.h>
 #import <ThingModuleServices/ThingFamilyProtocol.h>
 
-// 共享的 SDK 操作串行队列
-static dispatch_queue_t getSDKQueue(void) {
-    static dispatch_queue_t sSDKQueue = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        sSDKQueue = dispatch_queue_create("com.tuya.sdk.operations", DISPATCH_QUEUE_SERIAL);
-    });
-    return sSDKQueue;
-}
-
 @interface DeviceService ()
-
+@property (nonatomic, strong, nullable) ThingSmartHomeManager *homeManager;
 @end
 
 @implementation DeviceService
@@ -33,6 +23,31 @@ static dispatch_queue_t getSDKQueue(void) {
         instance = [[DeviceService alloc] init];
     });
     return instance;
+}
+
+- (void)resolveCurrentHomeIdWithCompletion:(void (^)(long long homeId, NSError * _Nullable error))completion {
+    id<ThingFamilyProtocol> familyImpl = [ThingModule serviceOfOptionalProtocol:@protocol(ThingFamilyProtocol)];
+    long long familyId = familyImpl ? [familyImpl currentFamilyId] : 0;
+    if (familyId > 0) {
+        if (completion) completion(familyId, nil);
+        return;
+    }
+    if (!self.homeManager) {
+        self.homeManager = [ThingSmartHomeManager new];
+    }
+    [self.homeManager getHomeListWithSuccess:^(NSArray<ThingSmartHomeModel *> *homes) {
+        ThingSmartHomeModel *home = homes.firstObject;
+        if (!home || home.homeId <= 0) {
+            NSError *error = [NSError errorWithDomain:@"DeviceService"
+                                                 code:-1
+                                             userInfo:@{NSLocalizedDescriptionKey: @"当前账号没有可用家庭"}];
+            if (completion) completion(0, error);
+            return;
+        }
+        if (completion) completion(home.homeId, nil);
+    } failure:^(NSError *error) {
+        if (completion) completion(0, error);
+    }];
 }
 
 - (void)getDeviceListWithSuccess:(DeviceSuccessBlock)success

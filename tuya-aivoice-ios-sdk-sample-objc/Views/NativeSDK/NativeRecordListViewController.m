@@ -21,7 +21,8 @@
 /// 搜索结果。
 @property (nonatomic, copy) NSArray<ThingAudioRecordSearchMixResultItem *> *searchResults;
 @property (nonatomic, assign) BOOL isSearching;
-@property (nonatomic, strong) NSTimer *searchDebounceTimer;
+@property (nonatomic, assign) NSUInteger searchGeneration;
+@property (nonatomic, strong, nullable) NSTimer *searchDebounceTimer;
 
 @end
 
@@ -32,10 +33,11 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
 
+    __weak typeof(self) weakSelf = self;
     [self configureFamilyNavigationWithTitle:@"录音列表"
                                    leftTitle:@"‹"
                                   leftAction:^{
-        [self.navigationController popViewControllerAnimated:YES];
+        [weakSelf.navigationController popViewControllerAnimated:YES];
     }
                                   rightTitle:nil
                                  rightAction:nil];
@@ -50,7 +52,14 @@
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    [self.searchDebounceTimer invalidate];
+    self.searchDebounceTimer = nil;
     [self.searchBar resignFirstResponder];
+}
+
+- (void)dealloc {
+    [self.searchDebounceTimer invalidate];
+    self.searchDebounceTimer = nil;
 }
 
 #pragma mark - UI
@@ -133,18 +142,18 @@
     }
 
     self.isSearching = YES;
+    NSUInteger generation = ++self.searchGeneration;
     __weak typeof(self) weakSelf = self;
     [[NativeAudioService sharedInstance] searchRecordsWithKeyword:keyword success:^(NSArray<ThingAudioRecordSearchMixResultItem *> *list) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
-        // 搜索过程中用户可能已清空搜索框，二次确认。
-        if (!self.isSearching) return;
+        if (!self.isSearching || generation != self.searchGeneration) return;
         self.searchResults = list ?: @[];
         [self.tableView reloadData];
         [self updateEmptyState];
     } failure:^(NSError *error) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
+        if (!self || generation != self.searchGeneration) return;
         [self showFamilyMessageWithTitle:@"搜索失败" message:error.localizedDescription];
     }];
 }
@@ -159,11 +168,11 @@
 
 - (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
     [self.searchDebounceTimer invalidate];
-    self.searchDebounceTimer = [NSTimer scheduledTimerWithTimeInterval:0.4
-                                                                 target:self
-                                                               selector:@selector(performSearch)
-                                                               userInfo:nil
-                                                                repeats:NO];
+    __weak typeof(self) weakSelf = self;
+    self.searchDebounceTimer = [NSTimer scheduledTimerWithTimeInterval:0.4 repeats:NO block:^(NSTimer * _Nonnull timer) {
+        __strong typeof(weakSelf) self = weakSelf;
+        [self performSearch];
+    }];
 }
 
 - (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar {

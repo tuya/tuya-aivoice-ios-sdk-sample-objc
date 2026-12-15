@@ -5,13 +5,10 @@
 
 #import "NativeRecordDetailViewController.h"
 #import "NativeAudioService.h"
+#import "NativeAudioWaveformView.h"
 #import <ThingAudioRecordInterface/ThingAudioRecordInterface.h>
 #import <AVFoundation/AVFoundation.h>
 #import <math.h>
-
-/// 静态振幅立柱配置。
-static const CGFloat kDetailWaveformBarSpacing = 2.0;
-static const CGFloat kDetailWaveformBarMinWidth = 2.0;
 
 @interface NativeRecordDetailViewController () <AVAudioPlayerDelegate, ThingAudioRecordSyncManagerDelegate>
 
@@ -26,8 +23,8 @@ static const CGFloat kDetailWaveformBarMinWidth = 2.0;
 @property (nonatomic, strong) UILabel *infoLabel;
 
 // 振幅卡片
-@property (nonatomic, strong) UIView *waveformView;
-@property (nonatomic, strong) NSMutableArray<CALayer *> *waveformBars;
+@property (nonatomic, strong) NativeAudioWaveformView *waveformView;
+@property (nonatomic, copy, nullable) NSString *loadedAudioPath;
 
 // 播放卡片
 @property (nonatomic, strong) UIButton *playButton;
@@ -74,15 +71,15 @@ static const CGFloat kDetailWaveformBarMinWidth = 2.0;
 - (void)viewDidLoad {
     [super viewDidLoad];
 
+    __weak typeof(self) weakSelf = self;
     [self configureFamilyNavigationWithTitle:@"录音详情"
                                    leftTitle:@"‹"
                                   leftAction:^{
-        [self.navigationController popViewControllerAnimated:YES];
+        [weakSelf.navigationController popViewControllerAnimated:YES];
     }
                                   rightTitle:nil
                                  rightAction:nil];
 
-    self.waveformBars = [NSMutableArray array];
     [self setupUI];
     [self startSyncListeningIfNeeded];
 }
@@ -273,7 +270,14 @@ static const CGFloat kDetailWaveformBarMinWidth = 2.0;
 }
 
 - (void)setupWaveformCard {
-    self.waveformView = [[UIView alloc] init];
+    self.waveformView = [[NativeAudioWaveformView alloc] init];
+    self.waveformView.barColor = self.familyAccentColor;
+    self.waveformView.floorRatio = 0.04;
+    self.waveformView.heightRatio = 0.92;
+    self.waveformView.barSpacing = 2.0;
+    self.waveformView.minBarWidth = 2.0;
+    self.waveformView.maxBarWidth = 6.0;
+    self.waveformView.rightAligned = NO;
     self.waveformView.backgroundColor = [self.familySecondaryTextColor colorWithAlphaComponent:0.1];
     self.waveformView.layer.cornerRadius = 10;
     self.waveformView.layer.masksToBounds = YES;
@@ -656,67 +660,7 @@ static const CGFloat kDetailWaveformBarMinWidth = 2.0;
 #pragma mark - Waveform rendering
 
 - (void)populateWaveform {
-    NSArray<NSNumber *> *amps = [self parseAmplitudes:self.file.amplitudes];
-    if (amps.count == 0) return;
-    [self renderWaveformWithValues:amps];
-}
-
-/// 将逗号分隔的振幅字符串解析为数值数组。
-- (NSArray<NSNumber *> *)parseAmplitudes:(NSString *)raw {
-    if (raw.length == 0) return @[];
-    NSArray<NSString *> *parts = [raw componentsSeparatedByString:@","];
-    NSMutableArray<NSNumber *> *result = [NSMutableArray arrayWithCapacity:parts.count];
-    for (NSString *part in parts) {
-        double value = [part doubleValue];
-        if (value > 1.0) value = value / 100.0;
-        value = MAX(0.04, MIN(1.0, value));
-        [result addObject:@(value)];
-    }
-    return result;
-}
-
-- (void)renderWaveformWithValues:(NSArray<NSNumber *> *)values {
-    CGRect bounds = self.waveformView.bounds;
-    if (CGRectIsEmpty(bounds) || values.count == 0) return;
-
-    // 清除旧图层。
-    for (CALayer *bar in self.waveformBars) { [bar removeFromSuperlayer]; }
-    [self.waveformBars removeAllObjects];
-
-    NSUInteger count = values.count;
-    CGFloat available = CGRectGetWidth(bounds);
-    CGFloat totalSpacing = MAX(0, (CGFloat)(count - 1)) * kDetailWaveformBarSpacing;
-    CGFloat barWidth = (available - totalSpacing) / (CGFloat)count;
-    // 柱宽限幅：数据少时不至于过粗溢出，数据多时保持最小可见宽度。
-    barWidth = MAX(kDetailWaveformBarMinWidth, MIN(barWidth, 6.0));
-
-    CGFloat viewHeight = CGRectGetHeight(bounds);
-    CGFloat centerY = CGRectGetMidY(bounds);
-    CGFloat stride = barWidth + kDetailWaveformBarSpacing;
-    // 从左侧开始排列，确保最右侧不溢出视图边界。
-    CGFloat firstCenterX = barWidth / 2.0;
-
-    for (NSUInteger idx = 0; idx < count; idx++) {
-        double value = values[idx].doubleValue;
-        CGFloat height = MAX(barWidth, round(value * viewHeight * 0.92));
-        CGFloat centerX = firstCenterX + (CGFloat)idx * stride;
-
-        CALayer *bar = [CALayer layer];
-        bar.backgroundColor = self.familyAccentColor.CGColor;
-        bar.cornerRadius = 1.0;
-        bar.bounds = CGRectMake(0, 0, barWidth, height);
-        bar.position = CGPointMake(centerX, centerY);
-        [self.waveformView.layer addSublayer:bar];
-        [self.waveformBars addObject:bar];
-    }
-}
-
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    // 视图布局完成后重绘振幅。
-    if (self.file.amplitudes.length > 0 && self.waveformBars.count == 0) {
-        [self populateWaveform];
-    }
+    [self.waveformView setStaticAmplitudesString:self.file.amplitudes];
 }
 
 #pragma mark - Audio playback
@@ -724,14 +668,29 @@ static const CGFloat kDetailWaveformBarMinWidth = 2.0;
 - (void)prepareAudioPlayer {
     NSString *path = self.file.filePath;
     if (path.length == 0) {
+        [self stopPlaybackTimer];
+        [self.audioPlayer stop];
+        self.audioPlayer = nil;
+        self.loadedAudioPath = nil;
+        [self.playButton setImage:[UIImage systemImageNamed:@"play.fill"] forState:UIControlStateNormal];
         [self.playButton setEnabled:NO];
         self.timeLabel.text = @"无音频文件";
         return;
     }
+    if (self.audioPlayer && [self.loadedAudioPath isEqualToString:path]) {
+        // Avoid interrupting ongoing playback when sync refreshes metadata.
+        return;
+    }
+    [self stopPlaybackTimer];
+    [self.audioPlayer stop];
+    [self.playButton setImage:[UIImage systemImageNamed:@"play.fill"] forState:UIControlStateNormal];
+
     NSURL *url = [NSURL fileURLWithPath:path];
     NSError *error = nil;
     AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:&error];
     if (error || !player) {
+        self.audioPlayer = nil;
+        self.loadedAudioPath = nil;
         [self.playButton setEnabled:NO];
         self.timeLabel.text = @"音频加载失败";
         return;
@@ -739,6 +698,8 @@ static const CGFloat kDetailWaveformBarMinWidth = 2.0;
     player.delegate = self;
     [player prepareToPlay];
     self.audioPlayer = player;
+    self.loadedAudioPath = path;
+    [self.playButton setEnabled:YES];
     [self updateTimeLabel];
 }
 
@@ -763,20 +724,20 @@ static const CGFloat kDetailWaveformBarMinWidth = 2.0;
 
 - (void)startPlaybackTimer {
     [self stopPlaybackTimer];
-    self.playTimer = [NSTimer scheduledTimerWithTimeInterval:0.2
-                                                      target:self
-                                                    selector:@selector(playbackTimerFired)
-                                                    userInfo:nil
-                                                     repeats:YES];
+    __weak typeof(self) weakSelf = self;
+    self.playTimer = [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer * _Nonnull timer) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) {
+            [timer invalidate];
+            return;
+        }
+        [self updateTimeLabel];
+    }];
 }
 
 - (void)stopPlaybackTimer {
     [self.playTimer invalidate];
     self.playTimer = nil;
-}
-
-- (void)playbackTimerFired {
-    [self updateTimeLabel];
 }
 
 - (void)updateTimeLabel {

@@ -23,6 +23,15 @@
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
 
+@interface MainGradientCardView : UIView
+@end
+
+@implementation MainGradientCardView
++ (Class)layerClass {
+    return [CAGradientLayer class];
+}
+@end
+
 @interface MainViewController () <DeviceListViewDelegate, ThingFamilyProtocol>
 
 @property (nonatomic, strong) ThingSmartHomeModel *currentHome;
@@ -52,26 +61,6 @@
     
     [self setupUI];
     [self loadHomeList];
-}
-
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    
-    // 更新渐变层frame（包括 contentView 中的卡片）
-    [self updateGradientLayersInView:self.view];
-}
-
-- (void)updateGradientLayersInView:(UIView *)view {
-    for (UIView *subview in view.subviews) {
-        CAGradientLayer *gradientLayer = objc_getAssociatedObject(subview, "gradientLayer");
-        if (gradientLayer) {
-            gradientLayer.frame = subview.bounds;
-        }
-        // 递归检查子视图
-        if (subview.subviews.count > 0) {
-            [self updateGradientLayersInView:subview];
-        }
-    }
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -266,22 +255,17 @@
                         gradientColors:(NSArray<UIColor *> *)colors
                                 target:(id)target
                                 action:(SEL)action {
-    // 创建卡片容器
-    UIView *cardView = [[UIView alloc] init];
+    // 创建卡片容器（原生 CAGradientLayer 宿主，避免每次布局递归遍历视图树）
+    MainGradientCardView *cardView = [[MainGradientCardView alloc] init];
     cardView.translatesAutoresizingMaskIntoConstraints = NO;
     cardView.layer.cornerRadius = 20;
     cardView.backgroundColor = [UIColor clearColor];
-    
-    // 添加渐变背景
-    CAGradientLayer *gradientLayer = [CAGradientLayer layer];
+
+    CAGradientLayer *gradientLayer = (CAGradientLayer *)cardView.layer;
     gradientLayer.colors = @[(__bridge id)colors[0].CGColor, (__bridge id)colors[1].CGColor];
     gradientLayer.startPoint = CGPointMake(0, 0);
     gradientLayer.endPoint = CGPointMake(1, 1);
     gradientLayer.cornerRadius = 20;
-    [cardView.layer insertSublayer:gradientLayer atIndex:0];
-    
-    // 保存渐变层引用以便在viewDidLayoutSubviews中更新frame
-    objc_setAssociatedObject(cardView, "gradientLayer", gradientLayer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     
     // 添加阴影（注意：masksToBounds需要为NO才能显示阴影）
     cardView.layer.shadowColor = [UIColor blackColor].CGColor;
