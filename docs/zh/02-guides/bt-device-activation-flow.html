@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BT 蓝牙设备激活接入指南 · AI Voice 文档中心</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="打开菜单">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice 文档中心</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">BT 蓝牙设备激活</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="./bt-device-activation-flow.html" class="active">中文</a><a href="../../en/02-guides/bt-device-activation-flow.html">EN</a></div>
+      <a class="pill-link" href="./bt-device-activation-flow.md">查看 Markdown</a>
+      <a class="pill-link primary" href="../index.html">文档总览</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="筛选文档…" aria-label="筛选文档…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">文档中心</div>
+    <a class="nav-link" href="../index.html"><span>文档总览与导航</span><span class="nav-tag">门户</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown 总索引</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK 接口参考</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP 云端接口</span><span class="nav-tag updated">已更新</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">业务接入与调用流程指南</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>转写/总结/翻译流程</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab 架构指南</span><span class="nav-tag new">新增</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI 智能体接入指南</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link active" href="../02-guides/bt-device-activation-flow.html"><span>BT 蓝牙设备激活</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">基础平台业务包接入规范</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>家庭管理</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>设备控制与详情</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>设备配网</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>小程序 SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">文档中心</a>
+          <span>/</span>
+          <span>业务接入与调用流程指南</span>
+          <span>/</span>
+          <span>BT 蓝牙设备激活</span>
+        </div>
+        <h1>BT 蓝牙设备激活接入指南</h1>
+        <div class="doc-meta">
+          <span class="badge badge-gray">已整理</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">单 Pod 发布（v7.11.0/develop）</span>
+          <span class="badge badge-gray">中/英双语 · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <h2 id="1-头文件导入">1. 头文件导入<a class="heading-anchor" href="#1-头文件导入" aria-label="链接至此节">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartDeviceCoreKit/ThingSmartBTService.h&gt;
+#import &lt;ThingSmartDeviceKit/ThingSmartDeviceKit.h&gt;  // ThingSmartDeviceModel</code></pre></div>
+<h2 id="2-步骤一获取已连接的-bt-设备">2. 步骤一：获取已连接的 BT 设备<a class="heading-anchor" href="#2-步骤一获取已连接的-bt-设备" aria-label="链接至此节">#</a></h2>
+<p>调用 <code>ThingSmartBTService</code> 的 <code>getConnectedBluetoothDevices</code> 方法，获取当前系统已连接的蓝牙设备列表。</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">NSArray&lt;ThingSmartBTModel *&gt; *list = [[ThingSmartBTService shareInstance] getConnectedBluetoothDevices];</code></pre></div>
+<p>返回值为 <code>ThingSmartBTModel</code> 数组，每个 Model 包含以下属性：</p>
+<div class="table-wrap"><table><thead><tr><th>属性</th><th>类型</th><th>说明</th></tr></thead><tbody><tr><td><code>name</code></td><td><code>NSString</code></td><td>设备蓝牙名称</td></tr><tr><td><code>mac</code></td><td><code>NSString</code></td><td>设备 MAC 地址</td></tr><tr><td><code>type</code></td><td><code>NSString</code></td><td>设备类型</td></tr></tbody></table></div>
+<h2 id="3-步骤二激活未授权的-bt-设备">3. 步骤二：激活未授权的 BT 设备<a class="heading-anchor" href="#3-步骤二激活未授权的-bt-设备" aria-label="链接至此节">#</a></h2>
+<h3 id="31-构造激活参数">3.1 构造激活参数<a class="heading-anchor" href="#31-构造激活参数" aria-label="链接至此节">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">ThingSmartBTActiveWithoutUUIDParam *params = [[ThingSmartBTActiveWithoutUUIDParam alloc] init];
+params.productKey = @&quot;你的productKey&quot;;   // 产品 productKey
+params.btName     = btModel.name;        // 来自步骤一的设备蓝牙名称
+params.homeId     = currentHomeId;       // 当前家庭 ID
+params.mac        = btModel.mac;         // 来自步骤一的设备 MAC 地址</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead><tbody><tr><td><code>productKey</code></td><td><code>NSString</code></td><td>是</td><td>涂鸦 IoT 平台创建产品时获取的 <code>productKey</code></td></tr><tr><td><code>btName</code></td><td><code>NSString</code></td><td>是</td><td>设备蓝牙名称（<code>ThingSmartBTModel.name</code>）</td></tr><tr><td><code>homeId</code></td><td><code>long long</code></td><td>是</td><td>要绑定到的家庭 ID</td></tr><tr><td><code>mac</code></td><td><code>NSString</code></td><td>是</td><td>设备 MAC 地址（<code>ThingSmartBTModel.mac</code>）</td></tr></tbody></table></div>
+<h3 id="32-调用激活方法">3.2 调用激活方法<a class="heading-anchor" href="#32-调用激活方法" aria-label="链接至此节">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">[[ThingSmartBTService shareInstance] activeBTDeviceWithoutUUIDParams:params
+    success:^(ThingSmartDeviceModel * _Nonnull deviceModel) {
+        NSLog(@&quot;激活成功，devId: %@&quot;, deviceModel.devId);
+
+        // （可选）更新设备蓝牙名称
+        [[ThingSmartBTService shareInstance] updateBTName:btModel.name
+                                                    devId:deviceModel.devId
+                                                  success:^{
+            NSLog(@&quot;更新名称成功&quot;);
+        } failure:^(NSError *error) {
+            NSLog(@&quot;更新名称失败: %@&quot;, error);
+        }];
+    }
+    failure:^(NSError *error) {
+        NSLog(@&quot;激活失败: %@&quot;, error);
+    }];</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th>回调</th><th>参数</th><th>说明</th></tr></thead><tbody><tr><td><code>success</code></td><td><code>ThingSmartDeviceModel *deviceModel</code></td><td>激活成功，通过 <code>deviceModel.devId</code> 获取设备 ID</td></tr><tr><td><code>failure</code></td><td><code>NSError *error</code></td><td>激活失败，<code>error</code> 包含错误码与描述</td></tr></tbody></table></div>
+<h2 id="4-完整示例">4. 完整示例<a class="heading-anchor" href="#4-完整示例" aria-label="链接至此节">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartDeviceCoreKit/ThingSmartBTService.h&gt;
+#import &lt;ThingSmartDeviceKit/ThingSmartDeviceKit.h&gt;
+
+NSArray&lt;ThingSmartBTModel *&gt; *list = [[ThingSmartBTService shareInstance] getConnectedBluetoothDevices];
+ThingSmartBTModel *btModel = list.firstObject;
+if (!btModel) return;
+
+ThingSmartBTActiveWithoutUUIDParam *params = [[ThingSmartBTActiveWithoutUUIDParam alloc] init];
+params.productKey = @&quot;你的productKey&quot;;
+params.btName     = btModel.name;
+params.homeId     = currentHomeId;
+params.mac        = btModel.mac;
+
+[[ThingSmartBTService shareInstance] activeBTDeviceWithoutUUIDParams:params
+    success:^(ThingSmartDeviceModel * _Nonnull deviceModel) {
+        NSLog(@&quot;激活成功，devId: %@&quot;, deviceModel.devId);
+        [[ThingSmartBTService shareInstance] updateBTName:btModel.name
+                                                    devId:deviceModel.devId
+                                                  success:^{
+            NSLog(@&quot;设备名称更新成功&quot;);
+        } failure:^(NSError *error) {
+            NSLog(@&quot;设备名称更新失败，但激活已成功&quot;);
+        }];
+    }
+    failure:^(NSError *error) {
+        NSLog(@&quot;激活失败: %@&quot;, error);
+    }];</code></pre></div>
+<h2 id="5-涉及类与方法速查">5. 涉及类与方法速查<a class="heading-anchor" href="#5-涉及类与方法速查" aria-label="链接至此节">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>类</th><th>方法</th><th>用途</th></tr></thead><tbody><tr><td><code>ThingSmartBTService</code></td><td><code>+shareInstance</code></td><td>获取单例</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-getConnectedBluetoothDevices</code></td><td>获取已连接 BT 设备列表</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-activeBTDeviceWithoutUUIDParams:success:failure:</code></td><td>激活未授权 BT 设备</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-updateBTName:devId:success:failure:</code></td><td>更新设备蓝牙名称（可选）</td></tr><tr><td><code>ThingSmartBTActiveWithoutUUIDParam</code></td><td>参数对象</td><td>激活参数</td></tr><tr><td><code>ThingSmartBTModel</code></td><td>数据模型</td><td>BT 设备信息</td></tr></tbody></table></div>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../02-guides/ai-agent-ios-guide.html"><span class="pn-label">← 上一篇</span><span class="pn-title">AI 智能体接入指南</span></a>
+        <a class="pn-link next" href="../03-platform-rules/family-management.html"><span class="pn-label">下一篇 →</span><span class="pn-title">家庭管理</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>分类: 业务接入与调用流程指南</span>
+        <span>源码对照: <code>zh/02-guides/bt-device-activation-flow.md</code> · <a href="./bt-device-activation-flow.md">打开原稿</a> · <a href="../../en/02-guides/bt-device-activation-flow.html">English</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li><a href="#1-头文件导入">1. 头文件导入</a></li><li><a href="#2-步骤一获取已连接的-bt-设备">2. 步骤一：获取已连接的 BT 设备</a></li><li><a href="#3-步骤二激活未授权的-bt-设备">3. 步骤二：激活未授权的 BT 设备</a></li><li class="toc-h3"><a href="#31-构造激活参数">3.1 构造激活参数</a></li><li class="toc-h3"><a href="#32-调用激活方法">3.2 调用激活方法</a></li><li><a href="#4-完整示例">4. 完整示例</a></li><li><a href="#5-涉及类与方法速查">5. 涉及类与方法速查</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

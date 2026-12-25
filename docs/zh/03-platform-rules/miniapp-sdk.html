@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>小程序 SDK 接入规范 · AI Voice 文档中心</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="打开菜单">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice 文档中心</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">小程序 SDK</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="./miniapp-sdk.html" class="active">中文</a><a href="../../en/03-platform-rules/miniapp-sdk.html">EN</a></div>
+      <a class="pill-link" href="./miniapp-sdk.md">查看 Markdown</a>
+      <a class="pill-link primary" href="../index.html">文档总览</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="筛选文档…" aria-label="筛选文档…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">文档中心</div>
+    <a class="nav-link" href="../index.html"><span>文档总览与导航</span><span class="nav-tag">门户</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown 总索引</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK 接口参考</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP 云端接口</span><span class="nav-tag updated">已更新</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">业务接入与调用流程指南</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>转写/总结/翻译流程</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab 架构指南</span><span class="nav-tag new">新增</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI 智能体接入指南</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT 蓝牙设备激活</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">基础平台业务包接入规范</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>家庭管理</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>设备控制与详情</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>设备配网</span></a>
+    <a class="nav-link active" href="../03-platform-rules/miniapp-sdk.html"><span>小程序 SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">文档中心</a>
+          <span>/</span>
+          <span>基础平台业务包接入规范</span>
+          <span>/</span>
+          <span>小程序 SDK</span>
+        </div>
+        <h1>小程序 SDK 接入规范</h1>
+        <div class="doc-meta">
+          <span class="badge badge-gray">已整理</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">单 Pod 发布（v7.11.0/develop）</span>
+          <span class="badge badge-gray">中/英双语 · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <blockquote class="callout-info"><p>说明：如选择 <strong>纯 Native 接入</strong>（完全自研 UI，不运行小程序），可直接使用 <a href="../01-sdk-reference/ios-native-sdk-api.html">Tuya AI Voice iOS Native SDK 接口文档</a>。本页仅在需要混合运行涂鸦小程序（AI 笔记 / AI 翻译等）时参考。</p></blockquote>
+<p>MiniApp SDK 提供小程序开发、部署、体验分析与上线全流程能力，采用逻辑层（QuickJS / JavaScriptCore / V8）与视图层（WebView）双线程架构。</p>
+<h2 id="1-头文件依赖">1. 头文件依赖<a class="heading-anchor" href="#1-头文件依赖" aria-label="链接至此节">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartMiniAppBizBundle/ThingSmartMiniAppBizBundle.h&gt;</code></pre></div>
+<h2 id="2-sdk-初始化">2. SDK 初始化<a class="heading-anchor" href="#2-sdk-初始化" aria-label="链接至此节">#</a></h2>
+<p>在 App 启动时调用初始化 API，确保小程序框架正常运行：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    [[ThingMiniAppClient initialClient] initialize];
+    return [[ThingModuleManager sharedInstance] application:application didFinishLaunchingWithOptions:launchOptions];
+}</code></pre></div>
+<h2 id="3-打开小程序">3. 打开小程序<a class="heading-anchor" href="#3-打开小程序" aria-label="链接至此节">#</a></h2>
+<p>支持三种方式打开小程序：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">// 方式一：通过 AppID 打开线上小程序
+[[ThingMiniAppClient coreClient] openMiniAppByAppId:@&quot;tydhopggfziofo1h9h&quot;];
+[[ThingMiniAppClient coreClient] openMiniAppByAppId:@&quot;tydhopggfziofo1h9h&quot; params:@{@&quot;key&quot;: @&quot;value&quot;}];
+[[ThingMiniAppClient coreClient] openMiniAppByAppId:@&quot;tydhopggfziofo1h9h&quot; appVersion:@&quot;1.0.0&quot; params:@{}];
+
+// 方式二：通过 URL 打开指定页面（仅支持线上版本）
+[[ThingMiniAppClient coreClient] openMiniAppByUrl:@&quot;godzilla://tydhopggfziofo1h9h/pages/home/index&quot; params:@{}];
+
+// 方式三：通过二维码打开（支持正式版 / 开发版 / 体验版 / IDE 调试版）
+[[ThingMiniAppClient coreClient] openMiniAppByQrcode:@&quot;qrcodeString&quot; params:@{}];</code></pre></div>
+<h3 id="31-ai-笔记与-ai-翻译常用路由">3.1 AI 笔记与 AI 翻译常用路由<a class="heading-anchor" href="#31-ai-笔记与-ai-翻译常用路由" aria-label="链接至此节">#</a></h3>
+<p><strong>AI 笔记</strong>（AppID: <code>tyylldwlb8411tg8u2</code>）：</p>
+<ul><li>主页：<code>thingSmart://miniApp?url=godzilla%3A%2F%2Ftyylldwlb8411tg8u2%2Fpages%2Fhome%2Findex</code></li><li>录音：<code>thingSmart://miniApp?url=godzilla%3A%2F%2Ftyylldwlb8411tg8u2%2Fpages%2Fhome%2Findex%3FmodeKey%3DliveRecording</code></li><li>同声传译：<code>thingSmart://miniApp?url=godzilla%3A%2F%2Ftyylldwlb8411tg8u2%2Fpages%2Fhome%2Findex%3FmodeKey%3DsimultaneousInterpretation</code></li><li>实时转写：<code>thingSmart://miniApp?url=godzilla%3A%2F%2Ftyylldwlb8411tg8u2%2Fpages%2Fhome%2Findex%3FmodeKey%3DrealTimeRecording</code></li></ul>
+<p><strong>AI 翻译</strong>（AppID: <code>ty0u9m1s5ea1k71m2h</code>）：</p>
+<ul><li>主页：<code>thingSmart://miniApp?url=godzilla%3A%2F%2Fty0u9m1s5ea1k71m2h%2Fpages%2Fhome%2Findex</code></li><li>同声传译：<code>thingSmart://miniApp?url=godzilla%3A%2F%2Fty0u9m1s5ea1k71m2h%2Fpages%2Fsimultaneous%2Findex</code></li><li>对话翻译：<code>thingSmart://miniApp?url=godzilla%3A%2F%2Fty0u9m1s5ea1k71m2h%2Fpages%2FFaceToFace%2Findex</code></li></ul>
+<h2 id="4-缓存管理预下载与调试">4. 缓存管理、预下载与调试<a class="heading-anchor" href="#4-缓存管理预下载与调试" aria-label="链接至此节">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">// 清理全部小程序缓存
+[[ThingMiniAppClient coreClient] clearCache];
+
+// 预下载正式版小程序（加快启动速度）
+[[ThingMiniAppClient coreClient] preloadMiniApp:@&quot;tydhopggfziofo1h9h&quot;];
+
+// 开启 vConsole 调试（仅限开发阶段使用，线上请关闭）
+[[ThingMiniAppClient debugClient] vConsoleDebugEnable:YES];</code></pre></div>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../03-platform-rules/device-provisioning.html"><span class="pn-label">← 上一篇</span><span class="pn-title">设备配网</span></a>
+        <div></div>
+      </div>
+
+      <footer class="doc-footer">
+        <span>分类: 基础平台业务包接入规范</span>
+        <span>源码对照: <code>zh/03-platform-rules/miniapp-sdk.md</code> · <a href="./miniapp-sdk.md">打开原稿</a> · <a href="../../en/03-platform-rules/miniapp-sdk.html">English</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li><a href="#1-头文件依赖">1. 头文件依赖</a></li><li><a href="#2-sdk-初始化">2. SDK 初始化</a></li><li><a href="#3-打开小程序">3. 打开小程序</a></li><li class="toc-h3"><a href="#31-ai-笔记与-ai-翻译常用路由">3.1 AI 笔记与 AI 翻译常用路由</a></li><li><a href="#4-缓存管理预下载与调试">4. 缓存管理、预下载与调试</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

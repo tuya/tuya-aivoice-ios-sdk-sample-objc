@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BT Bluetooth Device Activation Guide · AI Voice Docs</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice Docs</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">BT Activation Guide</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="../../zh/02-guides/bt-device-activation-flow.html">中文</a><a href="./bt-device-activation-flow.html" class="active">EN</a></div>
+      <a class="pill-link" href="./bt-device-activation-flow.md">View Markdown</a>
+      <a class="pill-link primary" href="../index.html">Docs Home</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="Filter docs…" aria-label="Filter docs…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Docs Center</div>
+    <a class="nav-link" href="../index.html"><span>Overview &amp; Navigation</span><span class="nav-tag">Hub</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown Index</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK Reference</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP Cloud APIs</span><span class="nav-tag updated">Updated</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Integration &amp; Flow Guides</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>AI Processing Flow</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab Guide</span><span class="nav-tag new">New</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI Agent Guide</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link active" href="../02-guides/bt-device-activation-flow.html"><span>BT Activation Guide</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Platform BizBundle Rules</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>Family Management</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>Device Control</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>Provisioning</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>MiniApp SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">Docs Center</a>
+          <span>/</span>
+          <span>Integration &amp; Flow Guides</span>
+          <span>/</span>
+          <span>BT Activation Guide</span>
+        </div>
+        <h1>BT Bluetooth Device Activation Guide</h1>
+        <div class="doc-meta">
+          <span class="badge badge-gray">Organized</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">Single-Pod (v7.11.0/develop)</span>
+          <span class="badge badge-gray">ZH / EN · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <h2 id="1-header-imports">1. Header Imports<a class="heading-anchor" href="#1-header-imports" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartDeviceCoreKit/ThingSmartBTService.h&gt;
+#import &lt;ThingSmartDeviceKit/ThingSmartDeviceKit.h&gt;  // ThingSmartDeviceModel</code></pre></div>
+<h2 id="2-step-1-query-connected-bt-devices">2. Step 1: Query Connected BT Devices<a class="heading-anchor" href="#2-step-1-query-connected-bt-devices" aria-label="Link to this section">#</a></h2>
+<p>Call <code>getConnectedBluetoothDevices</code> on <code>ThingSmartBTService</code> to list Bluetooth devices currently connected at the OS level:</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">NSArray&lt;ThingSmartBTModel *&gt; *list = [[ThingSmartBTService shareInstance] getConnectedBluetoothDevices];</code></pre></div>
+<p>Each <code>ThingSmartBTModel</code> exposes:</p>
+<div class="table-wrap"><table><thead><tr><th>Property</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>name</code></td><td><code>NSString</code></td><td>Bluetooth device name</td></tr><tr><td><code>mac</code></td><td><code>NSString</code></td><td>Bluetooth MAC address</td></tr><tr><td><code>type</code></td><td><code>NSString</code></td><td>Device type</td></tr></tbody></table></div>
+<h2 id="3-step-2-activate-an-unauthorized-bt-device">3. Step 2: Activate an Unauthorized BT Device<a class="heading-anchor" href="#3-step-2-activate-an-unauthorized-bt-device" aria-label="Link to this section">#</a></h2>
+<h3 id="31-build-activation-parameters">3.1 Build Activation Parameters<a class="heading-anchor" href="#31-build-activation-parameters" aria-label="Link to this section">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">ThingSmartBTActiveWithoutUUIDParam *params = [[ThingSmartBTActiveWithoutUUIDParam alloc] init];
+params.productKey = @&quot;YOUR_PRODUCT_KEY&quot;; // Product key from Tuya IoT Platform
+params.btName     = btModel.name;        // From Step 1
+params.homeId     = currentHomeId;       // Target home ID
+params.mac        = btModel.mac;         // From Step 1</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th>Parameter</th><th>Type</th><th>Required</th><th>Description</th></tr></thead><tbody><tr><td><code>productKey</code></td><td><code>NSString</code></td><td>Yes</td><td>Product key created on Tuya Developer Platform</td></tr><tr><td><code>btName</code></td><td><code>NSString</code></td><td>Yes</td><td>Bluetooth name (<code>ThingSmartBTModel.name</code>)</td></tr><tr><td><code>homeId</code></td><td><code>long long</code></td><td>Yes</td><td>Home ID to bind the device to</td></tr><tr><td><code>mac</code></td><td><code>NSString</code></td><td>Yes</td><td>MAC address (<code>ThingSmartBTModel.mac</code>)</td></tr></tbody></table></div>
+<h3 id="32-invoke-activation">3.2 Invoke Activation<a class="heading-anchor" href="#32-invoke-activation" aria-label="Link to this section">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">[[ThingSmartBTService shareInstance] activeBTDeviceWithoutUUIDParams:params
+    success:^(ThingSmartDeviceModel * _Nonnull deviceModel) {
+        NSLog(@&quot;Activated successfully, devId: %@&quot;, deviceModel.devId);
+
+        // Optional: update Bluetooth name
+        [[ThingSmartBTService shareInstance] updateBTName:btModel.name
+                                                    devId:deviceModel.devId
+                                                  success:^{
+            NSLog(@&quot;BT name updated&quot;);
+        } failure:^(NSError *error) {
+            NSLog(@&quot;BT name update failed: %@&quot;, error);
+        }];
+    }
+    failure:^(NSError *error) {
+        NSLog(@&quot;Activation failed: %@&quot;, error);
+    }];</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th>Callback</th><th>Parameter</th><th>Description</th></tr></thead><tbody><tr><td><code>success</code></td><td><code>ThingSmartDeviceModel *deviceModel</code></td><td>Activation succeeded; read <code>deviceModel.devId</code></td></tr><tr><td><code>failure</code></td><td><code>NSError *error</code></td><td>Activation failed with error code and message</td></tr></tbody></table></div>
+<h2 id="4-complete-example">4. Complete Example<a class="heading-anchor" href="#4-complete-example" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartDeviceCoreKit/ThingSmartBTService.h&gt;
+#import &lt;ThingSmartDeviceKit/ThingSmartDeviceKit.h&gt;
+
+NSArray&lt;ThingSmartBTModel *&gt; *list = [[ThingSmartBTService shareInstance] getConnectedBluetoothDevices];
+ThingSmartBTModel *btModel = list.firstObject;
+if (!btModel) return;
+
+ThingSmartBTActiveWithoutUUIDParam *params = [[ThingSmartBTActiveWithoutUUIDParam alloc] init];
+params.productKey = @&quot;YOUR_PRODUCT_KEY&quot;;
+params.btName     = btModel.name;
+params.homeId     = currentHomeId;
+params.mac        = btModel.mac;
+
+[[ThingSmartBTService shareInstance] activeBTDeviceWithoutUUIDParams:params
+    success:^(ThingSmartDeviceModel * _Nonnull deviceModel) {
+        NSLog(@&quot;Activated successfully, devId: %@&quot;, deviceModel.devId);
+        [[ThingSmartBTService shareInstance] updateBTName:btModel.name
+                                                    devId:deviceModel.devId
+                                                  success:^{
+            NSLog(@&quot;BT name updated&quot;);
+        } failure:^(NSError *error) {
+            NSLog(@&quot;BT name update failed, but activation succeeded&quot;);
+        }];
+    }
+    failure:^(NSError *error) {
+        NSLog(@&quot;Activation failed: %@&quot;, error);
+    }];</code></pre></div>
+<h2 id="5-class-method-quick-reference">5. Class &amp; Method Quick Reference<a class="heading-anchor" href="#5-class-method-quick-reference" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Class</th><th>Method</th><th>Purpose</th></tr></thead><tbody><tr><td><code>ThingSmartBTService</code></td><td><code>+shareInstance</code></td><td>Singleton instance</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-getConnectedBluetoothDevices</code></td><td>List system-connected BT devices</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-activeBTDeviceWithoutUUIDParams:success:failure:</code></td><td>Activate unauthorized BT device</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-updateBTName:devId:success:failure:</code></td><td>Update Bluetooth name (optional)</td></tr><tr><td><code>ThingSmartBTActiveWithoutUUIDParam</code></td><td>Param model</td><td>Activation parameters</td></tr><tr><td><code>ThingSmartBTModel</code></td><td>Data model</td><td>Connected BT device info</td></tr></tbody></table></div>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../02-guides/ai-agent-ios-guide.html"><span class="pn-label">← Previous</span><span class="pn-title">AI Agent Guide</span></a>
+        <a class="pn-link next" href="../03-platform-rules/family-management.html"><span class="pn-label">Next →</span><span class="pn-title">Family Management</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>Category: Integration &amp; Flow Guides</span>
+        <span>Source: <code>en/02-guides/bt-device-activation-flow.md</code> · <a href="./bt-device-activation-flow.md">Open Markdown</a> · <a href="../../zh/02-guides/bt-device-activation-flow.html">中文</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="On This Page"><div class="toc-title">On This Page</div><ul class="toc-list"><li><a href="#1-header-imports">1. Header Imports</a></li><li><a href="#2-step-1-query-connected-bt-devices">2. Step 1: Query Connected BT Devices</a></li><li><a href="#3-step-2-activate-an-unauthorized-bt-device">3. Step 2: Activate an Unauthorized BT Device</a></li><li class="toc-h3"><a href="#31-build-activation-parameters">3.1 Build Activation Parameters</a></li><li class="toc-h3"><a href="#32-invoke-activation">3.2 Invoke Activation</a></li><li><a href="#4-complete-example">4. Complete Example</a></li><li><a href="#5-class-method-quick-reference">5. Class &amp;amp; Method Quick Reference</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

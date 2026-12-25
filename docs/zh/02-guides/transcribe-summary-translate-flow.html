@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>涂鸦 iOS Native SDK 转写 / 总结 / 翻译调用流程 · AI Voice 文档中心</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="打开菜单">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice 文档中心</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">转写/总结/翻译流程</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="./transcribe-summary-translate-flow.html" class="active">中文</a><a href="../../en/02-guides/transcribe-summary-translate-flow.html">EN</a></div>
+      <a class="pill-link" href="./transcribe-summary-translate-flow.md">查看 Markdown</a>
+      <a class="pill-link primary" href="../index.html">文档总览</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="筛选文档…" aria-label="筛选文档…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">文档中心</div>
+    <a class="nav-link" href="../index.html"><span>文档总览与导航</span><span class="nav-tag">门户</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown 总索引</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK 接口参考</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP 云端接口</span><span class="nav-tag updated">已更新</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">业务接入与调用流程指南</div>
+    <a class="nav-link active" href="../02-guides/transcribe-summary-translate-flow.html"><span>转写/总结/翻译流程</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab 架构指南</span><span class="nav-tag new">新增</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI 智能体接入指南</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT 蓝牙设备激活</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">基础平台业务包接入规范</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>家庭管理</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>设备控制与详情</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>设备配网</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>小程序 SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">文档中心</a>
+          <span>/</span>
+          <span>业务接入与调用流程指南</span>
+          <span>/</span>
+          <span>转写/总结/翻译流程</span>
+        </div>
+        <h1>涂鸦 iOS Native SDK 转写 / 总结 / 翻译调用流程</h1>
+        <div class="doc-meta">
+          <span class="badge badge-brand">已更新</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">单 Pod 发布（v7.11.0/develop）</span>
+          <span class="badge badge-gray">中/英双语 · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <p>本文描述使用 <code>TUniAudioDetectManager</code>（<code>7.11.15</code>）完成 <strong>预检 → 发起任务 → 监听状态 → JSON 解析渲染 → 双端编辑</strong> 的完整 Native 调用链路，不包含任何小程序桥接依赖。</p>
+<h2 id="1-调用边界与前置检查">1. 调用边界与前置检查<a class="heading-anchor" href="#1-调用边界与前置检查" aria-label="链接至此节">#</a></h2>
+<p>在发起转写、总结或翻译前，建议先完成两项准备：</p>
+<ol><li><strong>可用性预检（推荐）</strong>：通过 <code>[ThingAudioAuthorizationManager sharedInstance] checkAvailabilityWithRequest:completion:</code> 统一校验登录态、麦克风权限、AI 协议、设备能力与账户权益（App 源自动传 <code>source=&quot;app&quot;</code>、<code>devId=&quot;&quot;</code>）。</li><li><strong>明确任务与监听边界</strong>：<ul><li>准备同一条录音的 <code>fileId</code>（本地主键）与 <code>recordId</code>（业务唯一 ID）。</li><li><strong>先</strong>调用 <code>addSyncListener:</code>，<strong>再</strong>发起 <code>processRecordTransferResult:taskType:progress:success:failure:</code>。</li><li>接口 <code>success</code> 只表示请求已提交，<strong>不能作为 AI 完成事件</strong>；最终状态必须以 <code>uploadStatusResult:</code> 中对应字段为准。</li></ul></li></ol>
+<h2 id="2-完整流程图">2. 完整流程图<a class="heading-anchor" href="#2-完整流程图" aria-label="链接至此节">#</a></h2>
+<div class="mermaid-card"><pre class="mermaid">flowchart TB
+    P[&quot;checkAvailabilityWithRequest（权限 / 协议 / 权益）&quot;] --&gt; A[&quot;准备 fileId + recordId&quot;]
+    A --&gt; B[&quot;addSyncListener:listener&quot;]
+    B --&gt; C[&quot;组装 params + taskType&quot;]
+    C --&gt; D[&quot;processRecordTransferResult&quot;]
+    D --&gt; E{&quot;请求结果&quot;}
+    E --&gt;|&quot;failure&quot;| F[&quot;处理 NSError / 重试&quot;]
+    E --&gt;|&quot;success&quot;| G[&quot;等待 uploadStatusResult:&quot;]
+    G --&gt; H[&quot;按 recordId 过滤状态&quot;]
+    H --&gt; I{&quot;处理状态&quot;}
+    I --&gt;|&quot;处理中&quot;| G
+    I --&gt;|&quot;成功&quot;| J[&quot;按 fileId 查询最终结果&quot;]
+    I --&gt;|&quot;失败&quot;| F
+    J --&gt; M[&quot;递归解析 JSON → 结构化分段 / Markdown / 智能章节 / 思维导图&quot;]
+    M --&gt; K[&quot;展示内容（为空时展示空态图 + 生成按钮）&quot;]
+    K --&gt; N[&quot;用户编辑 → ThingAudioNoteManager 双端保存&quot;]
+    K --&gt; L[&quot;removeSyncListener:listener&quot;]
+    F --&gt; L</pre></div>
+<blockquote><p><code>taskType</code> 为 <code>0</code> 转写、<code>1</code> 总结、<code>2</code> 翻译；总结和翻译必须在正式转写完成后（<code>transferStatus == 2</code>）发起。</p></blockquote>
+<h3 id="21-监听时序要求">2.1 监听时序要求<a class="heading-anchor" href="#21-监听时序要求" aria-label="链接至此节">#</a></h3>
+<ul><li>必须先调用 <code>addSyncListener:</code>，再发起任务，避免错过快速返回的状态事件。</li><li>移除监听器时必须传入注册时的同一个对象实例。</li><li><code>uploadStatusResult:</code> 可能同时推送多条录音，必须按 <strong><code>item.recordId</code></strong> 过滤，不能使用 <code>fileId</code>。</li><li>Delegate 回调线程由底层决定；更新 UI 前切回主线程。</li><li>页面销毁或离开时成对调用 <code>removeSyncListener:</code>。</li></ul>
+<h2 id="3-发起任务接口">3. 发起任务接口<a class="heading-anchor" href="#3-发起任务接口" aria-label="链接至此节">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">- (nullable NSString *)processRecordTransferResult:(ThingAudioRecordUploadFileParams *)params
+                                          taskType:(NSInteger)taskType
+                                          progress:(nullable void (^)(double progress, int status))progress
+                                           success:(nullable ThingAudioDetectNativeSuccess)success
+                                           failure:(nullable ThingAudioDetectNativeFailure)failure;</code></pre></div>
+<h3 id="31-tasktype-与参数表">3.1 <code>taskType</code> 与参数表<a class="heading-anchor" href="#31-tasktype-与参数表" aria-label="链接至此节">#</a></h3>
+<div class="table-wrap"><table><thead><tr><th><code>taskType</code></th><th>类型</th><th>必填/建议字段</th></tr></thead><tbody><tr><td><code>0</code></td><td>转写</td><td><code>fileId</code>、<code>recordId</code>、<code>language</code>（ASR 倾向语言）、<code>enableSpeaker</code></td></tr><tr><td><code>1</code></td><td>总结</td><td><code>fileId</code>、<code>recordId</code>、<code>summaryLang</code>；可选 <code>templateCode</code>（为空用默认模板）、<code>enableSpeaker</code></td></tr><tr><td><code>2</code></td><td>翻译</td><td><code>fileId</code>、<code>recordId</code>、<code>transLang</code>（必填，目标语言）；可选 <code>language</code></td></tr></tbody></table></div>
+<blockquote><p><strong>如何获取语言与总结模板</strong>：不要在客户端写死语言表或模板列表。请调用 <code>[ThingAudioConfigurationManager sharedInstance]</code> 的 <code>getSupportedLanguagesForScene:</code>、<code>getTranslationLanguagesForScene:</code> 和 <code>getRecommendedSummaryTemplatesWithSuccess:</code>。</p></blockquote>
+<h3 id="32-回调含义">3.2 回调含义<a class="heading-anchor" href="#32-回调含义" aria-label="链接至此节">#</a></h3>
+<div class="table-wrap"><table><thead><tr><th>回调</th><th>含义</th></tr></thead><tbody><tr><td><code>progress(progress, status)</code></td><td>仅转写上传阶段回调；<code>status</code>: <code>0</code> 开始、<code>1</code> 更新、<code>2</code> 上传结束、<code>3</code> 取消</td></tr><tr><td><code>success</code></td><td>请求已提交，不表示 AI 处理已完成</td></tr><tr><td><code>failure(error)</code></td><td>请求阶段失败。若云端记录尚未同步导致 <code>AUDIO_RECORD_NOT_EXIST</code>，SDK 内部会自动执行一次同步并重试一次</td></tr></tbody></table></div>
+<h2 id="4-delegate-状态判断与最终结果查询">4. Delegate 状态判断与最终结果查询<a class="heading-anchor" href="#4-delegate-状态判断与最终结果查询" aria-label="链接至此节">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">@protocol ThingAudioRecordSyncManagerDelegate &lt;NSObject&gt;
+@optional
+- (void)uploadStatusResult:(ThingFileUpdateStatusResult *)result;
+@end</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th>状态字段</th><th>值含义</th><th>成功值后的查询方法</th></tr></thead><tbody><tr><td><code>transferStatus</code></td><td><code>0</code> 未转写，<code>1</code> 处理中，<code>2</code> 成功，<code>3</code> 失败</td><td><code>2</code> → <code>getRecordTransferRecognizeResult:fileId:</code></td></tr><tr><td><code>summaryStatus</code></td><td><code>0</code> 旧数据，<code>1</code> 未总结，<code>2</code> 处理中，<code>3</code> 成功，<code>4</code> 失败</td><td><code>3</code> → <code>getRecordTransferSummaryResult:fileId:</code></td></tr><tr><td><code>translateStatus</code></td><td><code>0</code> 未翻译，<code>1</code> 处理中，<code>2</code> 成功，<code>3</code> 失败</td><td><code>2</code> → 重新调 <code>getRecordTransferRecognizeResult:fileId:</code> 读取含译文结果</td></tr></tbody></table></div>
+<h2 id="5-json-结果解析与渲染规范严禁直接展示原始-json">5. JSON 结果解析与渲染规范（严禁直接展示原始 JSON）<a class="heading-anchor" href="#5-json-结果解析与渲染规范严禁直接展示原始-json" aria-label="链接至此节">#</a></h2>
+<p><code>getRecordTransferRecognizeResult:</code> 与 <code>getRecordTransferSummaryResult:</code> 返回的字符串通常为 <strong>JSON 或多层嵌套序列化 JSON</strong>，客户端渲染前须按以下口径解包（与 <code>AINote</code> 小程序及 <code>BizBundleDemo</code> <code>AINoteDetailViewController</code> 对齐）：</p>
+<h3 id="51-转写-翻译-json-解包">5.1 转写 / 翻译 JSON 解包<a class="heading-anchor" href="#51-转写-翻译-json-解包" aria-label="链接至此节">#</a></h3>
+<p>可能出现以下形态：</p>
+<ul><li>直接数组：<code>[{&quot;transcript&quot;:&quot;...&quot;,&quot;translation&quot;:&quot;...&quot;,&quot;timeOffset&quot;:&quot;1.69s&quot;,&quot;speaker&quot;:&quot;...&quot;}]</code></li><li>包裹对象：<code>{&quot;text&quot;:&quot;[...]&quot;}</code> 或 <code>{&quot;list&quot;:[...]}</code></li></ul>
+<p>字段映射规则：</p>
+<ul><li><code>timeOffset</code>：若包含 <code>&quot;s&quot;</code> 后缀按秒解析，否则按毫秒除以 1000；</li><li><code>transcript</code>：原文；</li><li><code>translation</code>：译文（未翻译时为空）；</li><li><code>speaker</code> / <code>channel</code>：说话人标签与色板胶囊。</li></ul>
+<h3 id="52-总结-json-解包">5.2 总结 JSON 解包<a class="heading-anchor" href="#52-总结-json-解包" aria-label="链接至此节">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>json</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-json">{
+  &quot;title&quot;: &quot;AI 智能生成的标题&quot;,
+  &quot;summary&quot;: &quot;## 核心概要\n\n- 要点 1\n- 要点 2&quot;,
+  &quot;outline&quot;: &quot;[{\&quot;title\&quot;:\&quot;开场\&quot;,\&quot;time\&quot;:\&quot;00:00\&quot;}]&quot;,
+  &quot;question&quot;: &quot;[...]&quot;,
+  &quot;imageUrl&quot;: &quot;https://...&quot;
+}</code></pre></div>
+<ul><li>需做<strong>防御性递归 JSON 解析</strong>，避免双重序列化导致把 <code>{...}</code> 原文直接展示给用户；</li><li><code>summary</code> 按 <strong>Markdown</strong> 渲染层级标题（<code>#</code>/<code>##</code>/<code>###</code>）、加粗（<code>**...**</code>）与列表；</li><li><code>outline</code> 需再次 <code>JSON.parse</code> 后用于渲染 <strong>智能章节</strong>（带可点击 Seek 的时间戳）与 <strong>思维导图</strong> Tab；</li><li>当某 Tab 内容为空时，展示 <strong>空态占位图 + 主操作「生成」按钮</strong>（点击拉起「智能匹配 / 自定义 → 选择模板 → 更多模板」3 步弹窗）。</li></ul>
+<h2 id="6-编辑内容的本地与云端双端一致性">6. 编辑内容的本地与云端双端一致性<a class="heading-anchor" href="#6-编辑内容的本地与云端双端一致性" aria-label="链接至此节">#</a></h2>
+<p>使用 <code>ThingAudioNoteManager</code> 代替只写本地的旧接口，确保编辑结果同步到其他设备：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">ThingAudioTranscriptionEditItem *item = [ThingAudioTranscriptionEditItem new];
+item.index = segmentIndex; // content.edit v2.0 必传分段下标
+item.transcript = editedText;
+
+ThingAudioTranscriptionEditRequest *req = [ThingAudioTranscriptionEditRequest new];
+req.recordId = self.recordId;
+req.fileId = self.fileId;
+req.deviceId = self.deviceId;
+req.items = @[item];
+req.fullLocalText = serializedSegmentsJSON;
+req.scope = ThingAudioSaveScopeLocalAndCloud;
+
+[[ThingAudioNoteManager sharedInstance] updateTranscriptionWithRequest:req
+                                                            completion:^(ThingAudioSaveResult *result) {
+    if (result.localSaved &amp;&amp; result.cloudSaved) {
+        // 本地与云端均已保存
+    } else if (result.localSaved &amp;&amp; result.pendingSync) {
+        // 本地已保存，云端失败，提示用户待同步或重试
+    }
+}];</code></pre></div>
+<p>总结编辑同理，使用 <code>updateSummaryWithRequest:</code>（底层调用 <code>m.wearable.audio.summary.edit</code> v1.0 + 本地 <code>updateSummary:</code>）。</p>
+<h2 id="7-native-完整调用示例">7. Native 完整调用示例<a class="heading-anchor" href="#7-native-完整调用示例" aria-label="链接至此节">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">#import &lt;TUniAudioDetectManager/ThingAudioNativeSDK.h&gt;
+
+@interface AudioProcessClient : NSObject &lt;ThingAudioRecordSyncManagerDelegate&gt;
+@property (nonatomic, assign) long long fileId;
+@property (nonatomic, copy) NSString *recordId;
+@end
+
+@implementation AudioProcessClient
+
+- (void)startListening {
+    [[ThingAudioDetectManagerNative sharedInstance] addSyncListener:self];
+}
+
+- (void)stopListening {
+    [[ThingAudioDetectManagerNative sharedInstance] removeSyncListener:self];
+}
+
+- (void)startTranscription {
+    ThingAudioRecordUploadFileParams *params = [ThingAudioRecordUploadFileParams new];
+    params.fileId = self.fileId;
+    params.recordId = self.recordId;
+    params.language = @&quot;zh&quot;;
+    params.enableSpeaker = YES;
+
+    [[ThingAudioDetectManagerNative sharedInstance] processRecordTransferResult:params
+                                                                       taskType:0
+                                                                       progress:^(double progress, int status) {
+        NSLog(@&quot;上传进度 %.1f，状态 %d&quot;, progress, status);
+    }
+                                                                        success:^{
+        NSLog(@&quot;转写请求已提交，等待 uploadStatusResult:&quot;);
+    }
+                                                                        failure:^(NSError *error) {
+        NSLog(@&quot;转写请求失败：%@&quot;, error.localizedDescription);
+    }];
+}
+
+- (void)uploadStatusResult:(ThingFileUpdateStatusResult *)result {
+    for (ThingFileUpdateStatusItem *item in result.items) {
+        if (![item.recordId isEqualToString:self.recordId]) continue;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (item.transferStatus == 2 || item.translateStatus == 2) {
+                [self fetchTranscription];
+            }
+            if (item.summaryStatus == 3) {
+                [self fetchSummary];
+            }
+        });
+    }
+}
+
+- (void)fetchTranscription {
+    [[ThingAudioDetectManagerNative sharedInstance] getRecordTransferRecognizeResult:self.fileId
+                                                                            success:^(NSString *text) {
+        // 解析 JSON 后渲染分段，避免直接展示原始 JSON 字符串
+    }
+                                                                            failure:^(NSError *error) {
+        NSLog(@&quot;转写结果查询失败：%@&quot;, error.localizedDescription);
+    }];
+}
+
+- (void)fetchSummary {
+    [[ThingAudioDetectManagerNative sharedInstance] getRecordTransferSummaryResult:self.fileId
+                                                                          success:^(NSString *text) {
+        // 递归解包 {title, summary, outline, question, imageUrl}
+    }
+                                                                          failure:^(NSError *error) {
+        NSLog(@&quot;总结结果查询失败：%@&quot;, error.localizedDescription);
+    }];
+}
+
+@end</code></pre></div>
+<h2 id="8-调用方检查清单">8. 调用方检查清单<a class="heading-anchor" href="#8-调用方检查清单" aria-label="链接至此节">#</a></h2>
+<ul><li><code>fileId</code>、<code>recordId</code> 来自同一条录音，先 <code>addSyncListener:</code> 后提交任务，退出时 <code>removeSyncListener:</code>。</li><li><code>uploadStatusResult:</code> 严格按 <code>recordId</code> 过滤；成功状态：<code>transferStatus == 2</code>、<code>summaryStatus == 3</code>、<code>translateStatus == 2</code>。</li><li>转写与总结字符串完成 JSON 解包与 Markdown 渲染，空态展示占位图与生成入口。</li><li>编辑内容优先使用 <code>ThingAudioNoteManager</code>（<code>ThingAudioSaveScopeLocalAndCloud</code>），并对 <code>pendingSync</code> 给用户明确提示。</li></ul>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../01-sdk-reference/cloud-api-reference.html"><span class="pn-label">← 上一篇</span><span class="pn-title">ATOP 云端接口</span></a>
+        <a class="pn-link next" href="../02-guides/demo-architecture-guide.html"><span class="pn-label">下一篇 →</span><span class="pn-title">Demo 4-Tab 架构指南</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>分类: 业务接入与调用流程指南</span>
+        <span>源码对照: <code>zh/02-guides/transcribe-summary-translate-flow.md</code> · <a href="./transcribe-summary-translate-flow.md">打开原稿</a> · <a href="../../en/02-guides/transcribe-summary-translate-flow.html">English</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li><a href="#1-调用边界与前置检查">1. 调用边界与前置检查</a></li><li><a href="#2-完整流程图">2. 完整流程图</a></li><li class="toc-h3"><a href="#21-监听时序要求">2.1 监听时序要求</a></li><li><a href="#3-发起任务接口">3. 发起任务接口</a></li><li class="toc-h3"><a href="#31-tasktype-与参数表">3.1 taskType 与参数表</a></li><li class="toc-h3"><a href="#32-回调含义">3.2 回调含义</a></li><li><a href="#4-delegate-状态判断与最终结果查询">4. Delegate 状态判断与最终结果查询</a></li><li><a href="#5-json-结果解析与渲染规范严禁直接展示原始-json">5. JSON 结果解析与渲染规范（严禁直接展示原始 JSON）</a></li><li class="toc-h3"><a href="#51-转写-翻译-json-解包">5.1 转写 / 翻译 JSON 解包</a></li><li class="toc-h3"><a href="#52-总结-json-解包">5.2 总结 JSON 解包</a></li><li><a href="#6-编辑内容的本地与云端双端一致性">6. 编辑内容的本地与云端双端一致性</a></li><li><a href="#7-native-完整调用示例">7. Native 完整调用示例</a></li><li><a href="#8-调用方检查清单">8. 调用方检查清单</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

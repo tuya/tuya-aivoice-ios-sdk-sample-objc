@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tuya iOS Native SDK Transcribe / Summary / Translate Flow · AI Voice Docs</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice Docs</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">AI Processing Flow</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="../../zh/02-guides/transcribe-summary-translate-flow.html">中文</a><a href="./transcribe-summary-translate-flow.html" class="active">EN</a></div>
+      <a class="pill-link" href="./transcribe-summary-translate-flow.md">View Markdown</a>
+      <a class="pill-link primary" href="../index.html">Docs Home</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="Filter docs…" aria-label="Filter docs…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Docs Center</div>
+    <a class="nav-link" href="../index.html"><span>Overview &amp; Navigation</span><span class="nav-tag">Hub</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown Index</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK Reference</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP Cloud APIs</span><span class="nav-tag updated">Updated</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Integration &amp; Flow Guides</div>
+    <a class="nav-link active" href="../02-guides/transcribe-summary-translate-flow.html"><span>AI Processing Flow</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab Guide</span><span class="nav-tag new">New</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI Agent Guide</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT Activation Guide</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Platform BizBundle Rules</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>Family Management</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>Device Control</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>Provisioning</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>MiniApp SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">Docs Center</a>
+          <span>/</span>
+          <span>Integration &amp; Flow Guides</span>
+          <span>/</span>
+          <span>AI Processing Flow</span>
+        </div>
+        <h1>Tuya iOS Native SDK Transcribe / Summary / Translate Flow</h1>
+        <div class="doc-meta">
+          <span class="badge badge-brand">Updated</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">Single-Pod (v7.11.0/develop)</span>
+          <span class="badge badge-gray">ZH / EN · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <p>This guide walks through the complete Native pipeline using <code>TUniAudioDetectManager</code> (<code>7.11.15</code>): <strong>Pre-flight check → Submit job → Listen for async status → Parse JSON &amp; render → Dual-write editing</strong>, with zero mini-program bridge dependencies.</p>
+<h2 id="1-call-boundaries-pre-flight-checks">1. Call Boundaries &amp; Pre-Flight Checks<a class="heading-anchor" href="#1-call-boundaries-pre-flight-checks" aria-label="Link to this section">#</a></h2>
+<ol><li><strong>Availability pre-flight (recommended)</strong>: Call <code>[ThingAudioAuthorizationManager sharedInstance] checkAvailabilityWithRequest:completion:</code> to verify login, microphone permission, AI agreement, device capabilities, and benefit quota (app sources automatically map to <code>source=&quot;app&quot;</code>, <code>devId=&quot;&quot;</code>).</li><li><strong>Task &amp; listener order</strong>:<ul><li>Gather <code>fileId</code> (local primary key) and <code>recordId</code> (business unique ID) from the same recording.</li><li>Register <code>addSyncListener:</code> <strong>before</strong> calling <code>processRecordTransferResult:taskType:progress:success:failure:</code>.</li><li>The <code>success</code> block confirms <strong>request submission only</strong> — never treat it as AI completion. Use <code>uploadStatusResult:</code> as the source of truth.</li></ul></li></ol>
+<h2 id="2-end-to-end-flow-diagram">2. End-to-End Flow Diagram<a class="heading-anchor" href="#2-end-to-end-flow-diagram" aria-label="Link to this section">#</a></h2>
+<div class="mermaid-card"><pre class="mermaid">flowchart TB
+    P[&quot;checkAvailabilityWithRequest (Permissions / Agreement / Quota)&quot;] --&gt; A[&quot;Prepare fileId + recordId&quot;]
+    A --&gt; B[&quot;addSyncListener:listener&quot;]
+    B --&gt; C[&quot;Build params + taskType&quot;]
+    C --&gt; D[&quot;processRecordTransferResult&quot;]
+    D --&gt; E{&quot;Submission result&quot;}
+    E --&gt;|&quot;failure&quot;| F[&quot;Handle NSError / Retry&quot;]
+    E --&gt;|&quot;success&quot;| G[&quot;Wait for uploadStatusResult:&quot;]
+    G --&gt; H[&quot;Filter items by recordId&quot;]
+    H --&gt; I{&quot;Task status&quot;}
+    I --&gt;|&quot;In progress&quot;| G
+    I --&gt;|&quot;Succeeded&quot;| J[&quot;Query final result by fileId&quot;]
+    I --&gt;|&quot;Failed&quot;| F
+    J --&gt; M[&quot;Recursively parse JSON -&gt; Segments / Markdown / Smart Chapters / Mind Map&quot;]
+    M --&gt; K[&quot;Render content (or AI Empty State + Generate button)&quot;]
+    K --&gt; N[&quot;User edit -&gt; ThingAudioNoteManager dual save&quot;]
+    K --&gt; L[&quot;removeSyncListener:listener&quot;]
+    F --&gt; L</pre></div>
+<blockquote><p><code>taskType</code>: <code>0</code> transcription, <code>1</code> summary, <code>2</code> translation. Always wait for <code>transferStatus == 2</code> before starting summary or translation jobs.</p></blockquote>
+<h3 id="21-listener-ordering-rules">2.1 Listener Ordering Rules<a class="heading-anchor" href="#21-listener-ordering-rules" aria-label="Link to this section">#</a></h3>
+<ul><li>Always call <code>addSyncListener:</code> before submitting a job so fast status events are never missed.</li><li>Pass the exact same listener instance to <code>removeSyncListener:</code>.</li><li><code>uploadStatusResult:</code> can deliver updates for multiple recordings at once — filter strictly by <strong><code>item.recordId</code></strong>, never <code>fileId</code>.</li><li>Dispatch UI updates to the main thread.</li><li>Remove the listener when leaving the screen or tearing down the controller.</li></ul>
+<h2 id="3-submit-job-api">3. Submit Job API<a class="heading-anchor" href="#3-submit-job-api" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">- (nullable NSString *)processRecordTransferResult:(ThingAudioRecordUploadFileParams *)params
+                                          taskType:(NSInteger)taskType
+                                          progress:(nullable void (^)(double progress, int status))progress
+                                           success:(nullable ThingAudioDetectNativeSuccess)success
+                                           failure:(nullable ThingAudioDetectNativeFailure)failure;</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th><code>taskType</code></th><th>Job Type</th><th>Required / Recommended Parameters</th></tr></thead><tbody><tr><td><code>0</code></td><td>Transcription</td><td><code>fileId</code>, <code>recordId</code>, <code>language</code> (ASR hint), <code>enableSpeaker</code></td></tr><tr><td><code>1</code></td><td>Summary</td><td><code>fileId</code>, <code>recordId</code>, <code>summaryLang</code>; optional <code>templateCode</code> (nil = default), <code>enableSpeaker</code></td></tr><tr><td><code>2</code></td><td>Translation</td><td><code>fileId</code>, <code>recordId</code>, <code>transLang</code> (required target language); optional <code>language</code></td></tr></tbody></table></div>
+<blockquote><p>Fetch languages and summary templates dynamically via <code>ThingAudioConfigurationManager</code> (<code>getSupportedLanguagesForScene:</code>, <code>getTranslationLanguagesForScene:</code>, <code>getRecommendedSummaryTemplatesWithSuccess:</code>).</p></blockquote>
+<h3 id="31-callback-semantics">3.1 Callback Semantics<a class="heading-anchor" href="#31-callback-semantics" aria-label="Link to this section">#</a></h3>
+<ul><li><code>progress(progress, status)</code>: upload phase only (<code>0</code> start, <code>1</code> update, <code>2</code> finished, <code>3</code> cancelled).</li><li><code>success</code>: request accepted; final status arrives on <code>uploadStatusResult:</code>.</li><li><code>failure(error)</code>: request-phase failure. On <code>AUDIO_RECORD_NOT_EXIST</code>, the SDK performs one automatic record sync and retries once.</li></ul>
+<h2 id="4-delegate-status-result-queries">4. Delegate Status &amp; Result Queries<a class="heading-anchor" href="#4-delegate-status-result-queries" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Values</th><th>Query After Success</th></tr></thead><tbody><tr><td><code>transferStatus</code></td><td><code>0</code> idle, <code>1</code> processing, <code>2</code> succeeded, <code>3</code> failed</td><td><code>2</code> → <code>getRecordTransferRecognizeResult:fileId:</code></td></tr><tr><td><code>summaryStatus</code></td><td><code>0</code> legacy, <code>1</code> idle, <code>2</code> processing, <code>3</code> succeeded, <code>4</code> failed</td><td><code>3</code> → <code>getRecordTransferSummaryResult:fileId:</code></td></tr><tr><td><code>translateStatus</code></td><td><code>0</code> idle, <code>1</code> processing, <code>2</code> succeeded, <code>3</code> failed</td><td><code>2</code> → re-query <code>getRecordTransferRecognizeResult:fileId:</code> for translations</td></tr></tbody></table></div>
+<h2 id="5-json-parsing-rendering-guidelines-never-render-raw-json">5. JSON Parsing &amp; Rendering Guidelines (Never Render Raw JSON)<a class="heading-anchor" href="#5-json-parsing-rendering-guidelines-never-render-raw-json" aria-label="Link to this section">#</a></h2>
+<p>Both <code>getRecordTransferRecognizeResult:</code> and <code>getRecordTransferSummaryResult:</code> often return <strong>JSON or nested serialized JSON strings</strong>. Parse defensively before rendering (aligned with <code>AINote</code> and <code>BizBundleDemo</code>'s <code>AINoteDetailViewController</code>):</p>
+<h3 id="51-transcription-translation-json">5.1 Transcription / Translation JSON<a class="heading-anchor" href="#51-transcription-translation-json" aria-label="Link to this section">#</a></h3>
+<p>Possible shapes:</p>
+<ul><li>Array: <code>[{&quot;transcript&quot;:&quot;...&quot;,&quot;translation&quot;:&quot;...&quot;,&quot;timeOffset&quot;:&quot;1.69s&quot;,&quot;speaker&quot;:&quot;...&quot;}]</code></li><li>Wrapped object: <code>{&quot;text&quot;:&quot;[...]&quot;}</code> or <code>{&quot;list&quot;:[...]}</code></li></ul>
+<p>Field mapping: <code>timeOffset</code> (seconds if ending in <code>&quot;s&quot;</code>, otherwise milliseconds / 1000), <code>transcript</code>, <code>translation</code>, <code>speaker</code> / <code>channel</code>.</p>
+<h3 id="52-summary-json">5.2 Summary JSON<a class="heading-anchor" href="#52-summary-json" aria-label="Link to this section">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>json</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-json">{
+  &quot;title&quot;: &quot;AI-generated title&quot;,
+  &quot;summary&quot;: &quot;## Overview\n\n- Bullet 1\n- Bullet 2&quot;,
+  &quot;outline&quot;: &quot;[{\&quot;title\&quot;:\&quot;Intro\&quot;,\&quot;time\&quot;:\&quot;00:00\&quot;}]&quot;,
+  &quot;question&quot;: &quot;[...]&quot;,
+  &quot;imageUrl&quot;: &quot;https://...&quot;
+}</code></pre></div>
+<ul><li>Recursively decode serialized JSON so raw <code>{...}</code> payloads never leak into the UI.</li><li>Render <code>summary</code> as <strong>Markdown</strong> (headings <code>#</code>/<code>##</code>/<code>###</code>, bold <code>**...**</code>, bullets).</li><li>Parse <code>outline</code> JSON separately to drive <strong>Smart Chapters</strong> (seekable timestamps) and the <strong>Mind Map</strong> tab.</li><li>When a tab is empty, display an <strong>AI empty state illustration + primary "Generate" button</strong> (opening the 3-step Smart Match / Custom → Template → More Templates sheet).</li></ul>
+<h2 id="6-dual-write-local-cloud-editing">6. Dual-Write Local &amp; Cloud Editing<a class="heading-anchor" href="#6-dual-write-local-cloud-editing" aria-label="Link to this section">#</a></h2>
+<p>Use <code>ThingAudioNoteManager</code> so edits persist locally and sync across devices:</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">ThingAudioTranscriptionEditItem *item = [ThingAudioTranscriptionEditItem new];
+item.index = segmentIndex; // required by content.edit v2.0
+item.transcript = editedText;
+
+ThingAudioTranscriptionEditRequest *req = [ThingAudioTranscriptionEditRequest new];
+req.recordId = self.recordId;
+req.fileId = self.fileId;
+req.deviceId = self.deviceId;
+req.items = @[item];
+req.fullLocalText = serializedSegmentsJSON;
+req.scope = ThingAudioSaveScopeLocalAndCloud;
+
+[[ThingAudioNoteManager sharedInstance] updateTranscriptionWithRequest:req
+                                                            completion:^(ThingAudioSaveResult *result) {
+    if (result.localSaved &amp;&amp; result.cloudSaved) {
+        // Saved locally and synced to cloud
+    } else if (result.localSaved &amp;&amp; result.pendingSync) {
+        // Saved locally; inform user that cloud sync is pending
+    }
+}];</code></pre></div>
+<p>For summaries, call <code>updateSummaryWithRequest:</code> (<code>m.wearable.audio.summary.edit</code> v1.0 + local <code>updateSummary:</code>).</p>
+<h2 id="7-minimal-native-example">7. Minimal Native Example<a class="heading-anchor" href="#7-minimal-native-example" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">#import &lt;TUniAudioDetectManager/ThingAudioNativeSDK.h&gt;
+
+@interface AudioProcessClient : NSObject &lt;ThingAudioRecordSyncManagerDelegate&gt;
+@property (nonatomic, assign) long long fileId;
+@property (nonatomic, copy) NSString *recordId;
+@end
+
+@implementation AudioProcessClient
+
+- (void)startListening {
+    [[ThingAudioDetectManagerNative sharedInstance] addSyncListener:self];
+}
+
+- (void)stopListening {
+    [[ThingAudioDetectManagerNative sharedInstance] removeSyncListener:self];
+}
+
+- (void)startTranscription {
+    ThingAudioRecordUploadFileParams *params = [ThingAudioRecordUploadFileParams new];
+    params.fileId = self.fileId;
+    params.recordId = self.recordId;
+    params.language = @&quot;zh&quot;;
+    params.enableSpeaker = YES;
+
+    [[ThingAudioDetectManagerNative sharedInstance] processRecordTransferResult:params
+                                                                       taskType:0
+                                                                       progress:^(double progress, int status) {
+        NSLog(@&quot;Upload progress %.1f, status %d&quot;, progress, status);
+    }
+                                                                        success:^{
+        NSLog(@&quot;Submitted; waiting for uploadStatusResult:&quot;);
+    }
+                                                                        failure:^(NSError *error) {
+        NSLog(@&quot;Submit failed: %@&quot;, error.localizedDescription);
+    }];
+}
+
+- (void)uploadStatusResult:(ThingFileUpdateStatusResult *)result {
+    for (ThingFileUpdateStatusItem *item in result.items) {
+        if (![item.recordId isEqualToString:self.recordId]) continue;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (item.transferStatus == 2 || item.translateStatus == 2) {
+                [self fetchTranscription];
+            }
+            if (item.summaryStatus == 3) {
+                [self fetchSummary];
+            }
+        });
+    }
+}
+
+- (void)fetchTranscription {
+    [[ThingAudioDetectManagerNative sharedInstance] getRecordTransferRecognizeResult:self.fileId
+                                                                            success:^(NSString *text) {
+        // Parse JSON segments before rendering
+    } failure:^(NSError *error) {
+        NSLog(@&quot;Query failed: %@&quot;, error.localizedDescription);
+    }];
+}
+
+- (void)fetchSummary {
+    [[ThingAudioDetectManagerNative sharedInstance] getRecordTransferSummaryResult:self.fileId
+                                                                          success:^(NSString *text) {
+        // Recursively decode {title, summary, outline, question, imageUrl}
+    } failure:^(NSError *error) {
+        NSLog(@&quot;Query failed: %@&quot;, error.localizedDescription);
+    }];
+}
+
+@end</code></pre></div>
+<h2 id="8-integration-checklist">8. Integration Checklist<a class="heading-anchor" href="#8-integration-checklist" aria-label="Link to this section">#</a></h2>
+<ul><li><code>fileId</code> and <code>recordId</code> match the same recording; register listener before submitting and remove on exit.</li><li>Filter <code>uploadStatusResult:</code> by <code>recordId</code>; success values are <code>transferStatus == 2</code>, <code>summaryStatus == 3</code>, <code>translateStatus == 2</code>.</li><li>Decode JSON and render Markdown cleanly; show empty-state CTA when no content exists yet.</li><li>Prefer <code>ThingAudioNoteManager</code> (<code>ThingAudioSaveScopeLocalAndCloud</code>) for edits and surface <code>pendingSync</code> explicitly.</li></ul>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../01-sdk-reference/cloud-api-reference.html"><span class="pn-label">← Previous</span><span class="pn-title">ATOP Cloud APIs</span></a>
+        <a class="pn-link next" href="../02-guides/demo-architecture-guide.html"><span class="pn-label">Next →</span><span class="pn-title">Demo 4-Tab Guide</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>Category: Integration &amp; Flow Guides</span>
+        <span>Source: <code>en/02-guides/transcribe-summary-translate-flow.md</code> · <a href="./transcribe-summary-translate-flow.md">Open Markdown</a> · <a href="../../zh/02-guides/transcribe-summary-translate-flow.html">中文</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="On This Page"><div class="toc-title">On This Page</div><ul class="toc-list"><li><a href="#1-call-boundaries-pre-flight-checks">1. Call Boundaries &amp;amp; Pre-Flight Checks</a></li><li><a href="#2-end-to-end-flow-diagram">2. End-to-End Flow Diagram</a></li><li class="toc-h3"><a href="#21-listener-ordering-rules">2.1 Listener Ordering Rules</a></li><li><a href="#3-submit-job-api">3. Submit Job API</a></li><li class="toc-h3"><a href="#31-callback-semantics">3.1 Callback Semantics</a></li><li><a href="#4-delegate-status-result-queries">4. Delegate Status &amp;amp; Result Queries</a></li><li><a href="#5-json-parsing-rendering-guidelines-never-render-raw-json">5. JSON Parsing &amp;amp; Rendering Guidelines (Never Render Raw JSON)</a></li><li class="toc-h3"><a href="#51-transcription-translation-json">5.1 Transcription / Translation JSON</a></li><li class="toc-h3"><a href="#52-summary-json">5.2 Summary JSON</a></li><li><a href="#6-dual-write-local-cloud-editing">6. Dual-Write Local &amp;amp; Cloud Editing</a></li><li><a href="#7-minimal-native-example">7. Minimal Native Example</a></li><li><a href="#8-integration-checklist">8. Integration Checklist</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

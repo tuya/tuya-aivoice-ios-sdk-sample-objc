@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Family Management Integration Rules · AI Voice Docs</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice Docs</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">Family Management</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="../../zh/03-platform-rules/family-management.html">中文</a><a href="./family-management.html" class="active">EN</a></div>
+      <a class="pill-link" href="./family-management.md">View Markdown</a>
+      <a class="pill-link primary" href="../index.html">Docs Home</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="Filter docs…" aria-label="Filter docs…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Docs Center</div>
+    <a class="nav-link" href="../index.html"><span>Overview &amp; Navigation</span><span class="nav-tag">Hub</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown Index</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK Reference</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP Cloud APIs</span><span class="nav-tag updated">Updated</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Integration &amp; Flow Guides</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>AI Processing Flow</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab Guide</span><span class="nav-tag new">New</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI Agent Guide</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT Activation Guide</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Platform BizBundle Rules</div>
+    <a class="nav-link active" href="../03-platform-rules/family-management.html"><span>Family Management</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>Device Control</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>Provisioning</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>MiniApp SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">Docs Center</a>
+          <span>/</span>
+          <span>Platform BizBundle Rules</span>
+          <span>/</span>
+          <span>Family Management</span>
+        </div>
+        <h1>Family Management Integration Rules</h1>
+        <div class="doc-meta">
+          <span class="badge badge-gray">Organized</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">Single-Pod (v7.11.0/develop)</span>
+          <span class="badge badge-gray">ZH / EN · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <p>A Family (Home) represents a logical grouping of devices, members, permissions, and rooms belonging to a user.</p>
+<blockquote><p>In the refactored <code>BizBundleDemo</code>, Family Management is merged into <strong>Tab 4: Mine → Family Management</strong> (calling <code>gotoFamilyManagement</code> via <code>ThingFamilyProtocol</code>). <code>MainTabBarController</code> automatically loads or creates a default home on startup to supply <code>ownerId</code> for benefits and AI Agent flows.</p></blockquote>
+<h2 id="1-capabilities">1. Capabilities<a class="heading-anchor" href="#1-capabilities" aria-label="Link to this section">#</a></h2>
+<ul><li>Query home list and home details (devices, groups, rooms, members)</li><li>Create, rename, and remove homes</li><li>Observe device additions, edits, removals, and status updates</li></ul>
+<h2 id="2-core-classes">2. Core Classes<a class="heading-anchor" href="#2-core-classes" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Class / Protocol</th><th>Purpose</th></tr></thead><tbody><tr><td><code>ThingSmartHomeManager</code></td><td>Manages home list and local cache</td></tr><tr><td><code>ThingSmartHome</code></td><td>Manages a single home</td></tr><tr><td><code>ThingSmartHomeDelegate</code></td><td>Callbacks for changes inside a home</td></tr></tbody></table></div>
+<blockquote><p>Always call <code>getHomeDataWithSuccess:failure:</code> before reading <code>homeModel</code>, <code>roomList</code>, <code>deviceList</code>, <code>groupList</code>, <code>sharedDeviceList</code>, or <code>sharedGroupList</code>.</p></blockquote>
+<h2 id="3-query-home-list">3. Query Home List<a class="heading-anchor" href="#3-query-home-list" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">- (void)getHomeListWithSuccess:(void(^)(NSArray&lt;ThingSmartHomeModel *&gt; *homes))success
+                       failure:(ThingFailureError)failure;</code></pre></div>
+<h2 id="4-query-home-details">4. Query Home Details<a class="heading-anchor" href="#4-query-home-details" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">- (void)getHomeDataWithSuccess:(void (^)(ThingSmartHomeModel *homeModel))success
+                       failure:(ThingFailureError)failure;</code></pre></div>
+<h2 id="5-wait-for-home-cache">5. Wait for Home Cache<a class="heading-anchor" href="#5-wait-for-home-cache" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">- (void)waitLoadCacheComplete:(void (^)(BOOL complete))block;
+
+- (void)getCacheHome {
+    [self.homeManager waitLoadCacheComplete:^(BOOL complete) {
+        NSLog(@&quot;load home cache complete&quot;);
+    }];
+}</code></pre></div>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../02-guides/bt-device-activation-flow.html"><span class="pn-label">← Previous</span><span class="pn-title">BT Activation Guide</span></a>
+        <a class="pn-link next" href="../03-platform-rules/device-control.html"><span class="pn-label">Next →</span><span class="pn-title">Device Control</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>Category: Platform BizBundle Rules</span>
+        <span>Source: <code>en/03-platform-rules/family-management.md</code> · <a href="./family-management.md">Open Markdown</a> · <a href="../../zh/03-platform-rules/family-management.html">中文</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="On This Page"><div class="toc-title">On This Page</div><ul class="toc-list"><li><a href="#1-capabilities">1. Capabilities</a></li><li><a href="#2-core-classes">2. Core Classes</a></li><li><a href="#3-query-home-list">3. Query Home List</a></li><li><a href="#4-query-home-details">4. Query Home Details</a></li><li><a href="#5-wait-for-home-cache">5. Wait for Home Cache</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

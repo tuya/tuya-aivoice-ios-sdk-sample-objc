@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>设备控制与详情接入规范 · AI Voice 文档中心</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="打开菜单">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice 文档中心</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">设备控制与详情</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="./device-control.html" class="active">中文</a><a href="../../en/03-platform-rules/device-control.html">EN</a></div>
+      <a class="pill-link" href="./device-control.md">查看 Markdown</a>
+      <a class="pill-link primary" href="../index.html">文档总览</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="筛选文档…" aria-label="筛选文档…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">文档中心</div>
+    <a class="nav-link" href="../index.html"><span>文档总览与导航</span><span class="nav-tag">门户</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown 总索引</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK 接口参考</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP 云端接口</span><span class="nav-tag updated">已更新</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">业务接入与调用流程指南</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>转写/总结/翻译流程</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab 架构指南</span><span class="nav-tag new">新增</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI 智能体接入指南</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT 蓝牙设备激活</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">基础平台业务包接入规范</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>家庭管理</span></a>
+    <a class="nav-link active" href="../03-platform-rules/device-control.html"><span>设备控制与详情</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>设备配网</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>小程序 SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">文档中心</a>
+          <span>/</span>
+          <span>基础平台业务包接入规范</span>
+          <span>/</span>
+          <span>设备控制与详情</span>
+        </div>
+        <h1>设备控制与详情接入规范</h1>
+        <div class="doc-meta">
+          <span class="badge badge-gray">已整理</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">单 Pod 发布（v7.11.0/develop）</span>
+          <span class="badge badge-gray">中/英双语 · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <p>本章节主要操作对象包含 <code>ThingSmartDeviceModel</code> 和 <code>ThingSmartDevice</code>。</p>
+<blockquote><p>在重构后的 <code>BizBundleDemo</code> 中，设备列表已并入 <strong>Tab 4「我的 → 设备列表」</strong>（<code>DeviceManagementViewController</code>）。</p></blockquote>
+<h2 id="1-查询设备列表">1. 查询设备列表<a class="heading-anchor" href="#1-查询设备列表" aria-label="链接至此节">#</a></h2>
+<p>设备成功配网后，可在对应家庭下读取设备列表（必须先调用「获取家庭详细信息」接口）：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">self.home = [ThingSmartHome homeWithHomeId:yourHomeId];
+self.deviceList = [self.home.deviceList copy];</code></pre></div>
+<h2 id="2-查看设备信息">2. 查看设备信息<a class="heading-anchor" href="#2-查看设备信息" aria-label="链接至此节">#</a></h2>
+<p>设备的功能点（DP）信息存放在 <code>deviceModel.schemaArray</code> 中：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">ThingSmartDevice *device = self.device;
+NSArray *schemas = device.deviceModel.schemaArray;</code></pre></div>
+<h2 id="3-设备详情-ui-业务包">3. 设备详情 UI 业务包<a class="heading-anchor" href="#3-设备详情-ui-业务包" aria-label="链接至此节">#</a></h2>
+<p>官方文档：<a href="https://developer.tuya.com/cn/docs/app-development/devicedetail?id=Ka8qf8llmk83u" target="_blank" rel="noopener noreferrer">设备详情业务包</a></p>
+<h3 id="31-infoplist-隐私权限声明">3.1 <code>Info.plist</code> 隐私权限声明<a class="heading-anchor" href="#31-infoplist-隐私权限声明" aria-label="链接至此节">#</a></h3>
+<p>设备图标上传与蓝牙能力需在 <code>Info.plist</code> 中声明以下权限：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>xml</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-xml">&lt;!-- 相册 --&gt;
+&lt;key&gt;NSPhotoLibraryUsageDescription&lt;/key&gt;
+&lt;string&gt;App 需要您的同意，才能访问相册&lt;/string&gt;
+&lt;!-- 相机 --&gt;
+&lt;key&gt;NSCameraUsageDescription&lt;/key&gt;
+&lt;string&gt;App 需要您的同意，才能访问相机&lt;/string&gt;
+&lt;!-- 蓝牙 --&gt;
+&lt;key&gt;NSBluetoothAlwaysUsageDescription&lt;/key&gt;
+&lt;string&gt;这将允许应用程序找到并连接蓝牙配件。这个应用程序也可以使用蓝牙定位蓝牙设备。&lt;/string&gt;
+&lt;key&gt;NSBluetoothPeripheralUsageDescription&lt;/key&gt;
+&lt;string&gt;如果需要添加或使用蓝牙设备，请开启手机蓝牙功能。&lt;/string&gt;</code></pre></div>
+<h3 id="32-启用小程序版设备详情">3.2 启用小程序版设备详情<a class="heading-anchor" href="#32-启用小程序版设备详情" aria-label="链接至此节">#</a></h3>
+<p>在 <code>thing_custom_config.json</code> 中配置 <code>device_detail_mini_program</code> 为 <code>true</code>：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>json</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-json">{
+  &quot;config&quot;: {
+    &quot;device_detail_mini_program&quot;: true
+  }
+}</code></pre></div>
+<h3 id="33-跳转到设备详情">3.3 跳转到设备详情<a class="heading-anchor" href="#33-跳转到设备详情" aria-label="链接至此节">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartBizCore/ThingSmartBizCore.h&gt;
+#import &lt;ThingModuleServices/ThingDeviceDetailProtocol.h&gt;
+
+id&lt;ThingDeviceDetailProtocol&gt; impl = [[ThingSmartBizCore sharedInstance] serviceOfProtocol:@protocol(ThingDeviceDetailProtocol)];
+
+// 跳转到设备网络检测页
+[impl gotoDeviceDetailNetworkViewControllerWithDeviceId:@&quot;设备 ID&quot;];
+
+// 跳转到设备详情页（push 方式）
+ThingSmartDevice *device = [ThingSmartDevice deviceWithDeviceId:@&quot;设备 ID&quot;];
+[impl gotoDeviceDetailDetailViewControllerWithDevice:device.deviceModel group:nil];
+
+// 群组详情
+ThingSmartGroup *group = [ThingSmartGroup groupWithGroupId:@&quot;群组 ID&quot;];
+[impl gotoDeviceDetailDetailViewControllerWithDevice:nil group:group.groupModel];</code></pre></div>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../03-platform-rules/family-management.html"><span class="pn-label">← 上一篇</span><span class="pn-title">家庭管理</span></a>
+        <a class="pn-link next" href="../03-platform-rules/device-provisioning.html"><span class="pn-label">下一篇 →</span><span class="pn-title">设备配网</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>分类: 基础平台业务包接入规范</span>
+        <span>源码对照: <code>zh/03-platform-rules/device-control.md</code> · <a href="./device-control.md">打开原稿</a> · <a href="../../en/03-platform-rules/device-control.html">English</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li><a href="#1-查询设备列表">1. 查询设备列表</a></li><li><a href="#2-查看设备信息">2. 查看设备信息</a></li><li><a href="#3-设备详情-ui-业务包">3. 设备详情 UI 业务包</a></li><li class="toc-h3"><a href="#31-infoplist-隐私权限声明">3.1 Info.plist 隐私权限声明</a></li><li class="toc-h3"><a href="#32-启用小程序版设备详情">3.2 启用小程序版设备详情</a></li><li class="toc-h3"><a href="#33-跳转到设备详情">3.3 跳转到设备详情</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

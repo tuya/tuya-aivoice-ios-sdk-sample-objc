@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>设备配网接入规范 · AI Voice 文档中心</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="打开菜单">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice 文档中心</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">设备配网</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="./device-provisioning.html" class="active">中文</a><a href="../../en/03-platform-rules/device-provisioning.html">EN</a></div>
+      <a class="pill-link" href="./device-provisioning.md">查看 Markdown</a>
+      <a class="pill-link primary" href="../index.html">文档总览</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="筛选文档…" aria-label="筛选文档…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">文档中心</div>
+    <a class="nav-link" href="../index.html"><span>文档总览与导航</span><span class="nav-tag">门户</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown 总索引</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK 接口参考</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP 云端接口</span><span class="nav-tag updated">已更新</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">业务接入与调用流程指南</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>转写/总结/翻译流程</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab 架构指南</span><span class="nav-tag new">新增</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI 智能体接入指南</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT 蓝牙设备激活</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">基础平台业务包接入规范</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>家庭管理</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>设备控制与详情</span></a>
+    <a class="nav-link active" href="../03-platform-rules/device-provisioning.html"><span>设备配网</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>小程序 SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">文档中心</a>
+          <span>/</span>
+          <span>基础平台业务包接入规范</span>
+          <span>/</span>
+          <span>设备配网</span>
+        </div>
+        <h1>设备配网接入规范</h1>
+        <div class="doc-meta">
+          <span class="badge badge-gray">已整理</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">单 Pod 发布（v7.11.0/develop）</span>
+          <span class="badge badge-gray">中/英双语 · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <p>智能生活设备配网 UI 业务包覆盖常见 Wi-Fi、Zigbee、蓝牙设备及二维码扫码设备（如 GPRS、NB-IoT），实现配网前置操作引导与入网激活。</p>
+<blockquote><p>扫码配网二维码须符合涂鸦规则，具体接入方式请联系客户经理。 在重构后的 <code>BizBundleDemo</code> 中，配网入口已并入 <strong>Tab 4「我的 → 添加设备」</strong>（支持配网业务包、扫码与 <code>CustomBLEPairingViewController</code> 自定义 BLE 单点配网）。</p></blockquote>
+<h2 id="1-前置要求注册当前家庭服务">1. 前置要求：注册当前家庭服务<a class="heading-anchor" href="#1-前置要求注册当前家庭服务" aria-label="链接至此节">#</a></h2>
+<p>调用配网业务包前，需先实现并注册 <code>ThingSmartHomeDataProtocol</code> 的 <code>getCurrentHome</code>：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartBizCore/ThingSmartBizCore.h&gt;
+#import &lt;ThingModuleServices/ThingSmartHomeDataProtocol.h&gt;
+
+- (void)initCurrentHome {
+    [[ThingSmartBizCore sharedInstance] registerService:@protocol(ThingSmartHomeDataProtocol) withInstance:self];
+}
+
+- (ThingSmartHome *)getCurrentHome {
+    return [ThingSmartHome homeWithHomeId:self.currentHomeId];
+}</code></pre></div>
+<h2 id="2-进入配网页面">2. 进入配网页面<a class="heading-anchor" href="#2-进入配网页面" aria-label="链接至此节">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartBizCore/ThingSmartBizCore.h&gt;
+#import &lt;ThingModuleServices/ThingActivatorProtocol.h&gt;
+
+- (void)gotoDeviceConfig {
+    id&lt;ThingActivatorProtocol&gt; impl = [[ThingSmartBizCore sharedInstance] serviceOfProtocol:@protocol(ThingActivatorProtocol)];
+    [impl gotoCategoryViewController];
+
+    // 监听配网结果
+    [impl activatorCompletion:ThingActivatorCompletionNodeNormal customJump:NO completionBlock:^(NSArray * _Nullable deviceList) {
+        NSLog(@&quot;deviceList: %@&quot;, deviceList);
+    }];
+}</code></pre></div>
+<h2 id="3-扫码配网入口">3. 扫码配网入口<a class="heading-anchor" href="#3-扫码配网入口" aria-label="链接至此节">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartBizCore/ThingSmartBizCore.h&gt;
+#import &lt;ThingModuleServices/ThingActivatorProtocol.h&gt;
+
+- (void)gotoQRCodeViewController {
+    id&lt;ThingActivatorProtocol&gt; impl = [[ThingSmartBizCore sharedInstance] serviceOfProtocol:@protocol(ThingActivatorProtocol)];
+    if ([impl respondsToSelector:@selector(gotoQRCodeViewControllerWithUserInfo:)]) {
+        [impl gotoQRCodeViewControllerWithUserInfo:nil];
+    }
+}</code></pre></div>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../03-platform-rules/device-control.html"><span class="pn-label">← 上一篇</span><span class="pn-title">设备控制与详情</span></a>
+        <a class="pn-link next" href="../03-platform-rules/miniapp-sdk.html"><span class="pn-label">下一篇 →</span><span class="pn-title">小程序 SDK</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>分类: 基础平台业务包接入规范</span>
+        <span>源码对照: <code>zh/03-platform-rules/device-provisioning.md</code> · <a href="./device-provisioning.md">打开原稿</a> · <a href="../../en/03-platform-rules/device-provisioning.html">English</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li><a href="#1-前置要求注册当前家庭服务">1. 前置要求：注册当前家庭服务</a></li><li><a href="#2-进入配网页面">2. 进入配网页面</a></li><li><a href="#3-扫码配网入口">3. 扫码配网入口</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

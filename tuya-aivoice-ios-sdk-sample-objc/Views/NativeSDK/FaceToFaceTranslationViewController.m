@@ -46,6 +46,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
 @property (nonatomic, assign) NSInteger turnSequence;
 @property (nonatomic, copy) NSString *currentTurnKey;
 @property (nonatomic, assign) BOOL operationPending;
+@property (nonatomic, assign) BOOL localOperationPending;
 @property (nonatomic, assign) BOOL endingSession;
 
 @property (nonatomic, strong) UIButton *leftLanguageButton;
@@ -614,7 +615,9 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
 
     if (self.recordState == ThingAudioRecordStateOngoing) {
         if (self.activeSpeaker == speaker) {
-            [self pauseCurrentTurn];
+            [self pauseCurrentTurnThenStartSpeaker:-1];
+        } else {
+            [self pauseCurrentTurnThenStartSpeaker:speaker];
         }
         return;
     }
@@ -635,14 +638,20 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
         return;
     }
     if (permission == AVAudioSessionRecordPermissionUndetermined) {
+        self.localOperationPending = YES;
+        self.operationPending = YES;
+        [self updateControls];
         __weak typeof(self) weakSelf = self;
         [AVAudioSession.sharedInstance requestRecordPermission:^(BOOL granted) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(weakSelf) self = weakSelf;
-                if (!self) return;
+                if (!self || self.endingSession || !self.localOperationPending) return;
+                self.localOperationPending = NO;
+                self.operationPending = NO;
                 if (granted) {
                     [self startSpeaker:speaker];
                 } else {
+                    [self updateControls];
                     [self showFamilyMessageWithTitle:@"麦克风权限未开启" message:@"使用手机或系统蓝牙输入需要麦克风权限。"];
                 }
             });
@@ -652,23 +661,29 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
     [self startSpeaker:speaker];
 }
 
-- (void)pauseCurrentTurn {
+- (void)pauseCurrentTurnThenStartSpeaker:(NSInteger)speaker {
     NSString *deviceId = self.activeDeviceId;
     if (deviceId.length == 0) return;
 
     self.operationPending = YES;
+    self.localOperationPending = YES;
     [self updateControls];
     __weak typeof(self) weakSelf = self;
     [[NativeAudioService sharedInstance] pauseRecordingWithDeviceId:deviceId success:^{
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
+        if (!self || self.endingSession || !self.activeDeviceId) return;
+        self.localOperationPending = NO;
         self.operationPending = NO;
         self.recordState = ThingAudioRecordStatePaused;
         self.activeSpeaker = -1;
         [self updateControls];
+        if (speaker >= 0) {
+            [self ensureMicrophonePermissionThenStartSpeaker:speaker];
+        }
     } failure:^(NSError *error) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
+        if (!self || self.endingSession) return;
+        self.localOperationPending = NO;
         self.operationPending = NO;
         ThingAudioRecordObject *task = [[NativeAudioService sharedInstance] activeTaskWithDeviceId:deviceId];
         if (task) self.recordState = task.state;
@@ -682,6 +697,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
     FaceToFaceSideAudioConfig *audioConfig = [self audioConfigForSpeaker:speaker];
     [self bindListenerToDeviceId:audioConfig.inputDeviceId];
     self.operationPending = YES;
+    self.localOperationPending = YES;
     self.activeSpeaker = speaker;
     self.activeDeviceId = audioConfig.inputDeviceId;
     [self.sessionDeviceIds addObject:audioConfig.inputDeviceId];
@@ -694,7 +710,8 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
     __weak typeof(self) weakSelf = self;
     [[NativeAudioService sharedInstance] startRecordingWithDeviceId:deviceId config:config success:^(ThingAudioRecordObject *task) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
+        if (!self || self.endingSession || !self.localOperationPending) return;
+        self.localOperationPending = NO;
         self.operationPending = NO;
         self.recordState = ThingAudioRecordStateOngoing;
         self.activeDeviceId = task.deviceId.length > 0 ? task.deviceId : deviceId;
@@ -746,6 +763,8 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
 }
 
 - (void)handleFailure:(NSString *)title error:(NSError *)error {
+    if (self.endingSession) return;
+    self.localOperationPending = NO;
     self.operationPending = NO;
     self.activeSpeaker = -1;
     ThingAudioRecordObject *task = self.activeDeviceId.length > 0
@@ -759,20 +778,19 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
 - (void)updateControls {
     BOOL leftHasInput = self.leftAudioConfig.inputDeviceId.length > 0;
     BOOL rightHasInput = self.rightAudioConfig.inputDeviceId.length > 0;
-    BOOL recording = self.recordState == ThingAudioRecordStateOngoing;
     [self updateTTSPlaybackButtons];
     self.leftTTSPlaybackModeButton.enabled = self.leftAudioConfig.ttsEnabled && !self.operationPending;
     self.rightTTSPlaybackModeButton.enabled = self.rightAudioConfig.ttsEnabled && !self.operationPending;
-    self.leftSpeakButton.enabled = leftHasInput && !self.operationPending && (!recording || self.activeSpeaker == 0);
-    self.rightSpeakButton.enabled = rightHasInput && !self.operationPending && (!recording || self.activeSpeaker == 1);
+    self.leftSpeakButton.enabled = leftHasInput && !self.operationPending;
+    self.rightSpeakButton.enabled = rightHasInput && !self.operationPending;
 
     NSString *leftName = [self displayNameForLanguage:self.leftLanguage];
     NSString *rightName = [self displayNameForLanguage:self.rightLanguage];
     NSString *leftAction = @"点击发言";
     NSString *rightAction = @"点击发言";
     if (self.recordState == ThingAudioRecordStateOngoing) {
-        leftAction = self.activeSpeaker == 0 ? @"● 录音中" : @"等待中";
-        rightAction = self.activeSpeaker == 1 ? @"● 录音中" : @"等待中";
+        leftAction = self.activeSpeaker == 0 ? @"● 录音中" : @"点击切换";
+        rightAction = self.activeSpeaker == 1 ? @"● 录音中" : @"点击切换";
     } else if (self.operationPending && self.activeSpeaker >= 0) {
         leftAction = self.activeSpeaker == 0 ? @"正在启动…" : @"点击发言";
         rightAction = self.activeSpeaker == 1 ? @"正在启动…" : @"点击发言";
@@ -791,8 +809,8 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
         self.statusLabel.text = @"正在切换发言状态…";
     } else if (self.recordState == ThingAudioRecordStateOngoing) {
         self.statusLabel.text = self.activeSpeaker == 0
-            ? @"左侧正在发言；点击左侧暂停后，可选择下一位发言方"
-            : @"右侧正在发言；点击右侧暂停后，可选择下一位发言方";
+            ? @"左侧正在发言；点击左侧暂停，或点击右侧切换"
+            : @"右侧正在发言；点击右侧暂停，或点击左侧切换";
     } else if (self.recordState == ThingAudioRecordStatePaused) {
         self.statusLabel.text = @"本轮发言已结束，请点击任一侧继续";
     } else {
@@ -819,6 +837,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
     dispatch_async(dispatch_get_main_queue(), ^{
         [self.sessionDeviceIds removeObject:deviceId];
         if (self.endingSession) return;
+        self.localOperationPending = NO;
         self.operationPending = NO;
         self.recordState = ThingAudioRecordStateFinish;
         self.activeSpeaker = -1;
@@ -834,12 +853,14 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *FaceToFaceLanguages(void
 - (void)record:(NSString *)deviceId didUpdateStatus:(ThingAudioRecordStatus *)status {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self.endingSession) return;
+        if (self.localOperationPending && status.state != ThingAudioRecordStateFinish) return;
         self.recordState = status.state;
         self.operationPending = status.isStarting || status.isPausing || status.isStoping;
         if (status.state == ThingAudioRecordStatePaused || status.state == ThingAudioRecordStateFinish) {
             self.activeSpeaker = -1;
         }
         if (status.state == ThingAudioRecordStateFinish) {
+            self.localOperationPending = NO;
             [self.sessionDeviceIds removeObject:deviceId];
             self.activeDeviceId = nil;
             [self.activeSentenceKeyBySpeaker removeAllObjects];

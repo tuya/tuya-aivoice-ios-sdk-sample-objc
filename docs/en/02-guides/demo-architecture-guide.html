@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BizBundleDemo 4-Tab Architecture &amp; High-Fidelity Native UI Guide · AI Voice Docs</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice Docs</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">Demo 4-Tab Guide</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="../../zh/02-guides/demo-architecture-guide.html">中文</a><a href="./demo-architecture-guide.html" class="active">EN</a></div>
+      <a class="pill-link" href="./demo-architecture-guide.md">View Markdown</a>
+      <a class="pill-link primary" href="../index.html">Docs Home</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="Filter docs…" aria-label="Filter docs…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Docs Center</div>
+    <a class="nav-link" href="../index.html"><span>Overview &amp; Navigation</span><span class="nav-tag">Hub</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown Index</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK Reference</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP Cloud APIs</span><span class="nav-tag updated">Updated</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Integration &amp; Flow Guides</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>AI Processing Flow</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link active" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab Guide</span><span class="nav-tag new">New</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI Agent Guide</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT Activation Guide</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Platform BizBundle Rules</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>Family Management</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>Device Control</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>Provisioning</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>MiniApp SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">Docs Center</a>
+          <span>/</span>
+          <span>Integration &amp; Flow Guides</span>
+          <span>/</span>
+          <span>Demo 4-Tab Guide</span>
+        </div>
+        <h1>BizBundleDemo 4-Tab Architecture &amp; High-Fidelity Native UI Guide</h1>
+        <div class="doc-meta">
+          <span class="badge badge-green">New</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">Single-Pod (v7.11.0/develop)</span>
+          <span class="badge badge-gray">ZH / EN · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <p>Documents the refactored <strong>4-Tab pure Native architecture</strong> of <code>BizBundleDemo</code> (branch <code>feature/arch-optimization</code>) powered by <code>TUniAudioDetectManager</code> (<code>7.11.15</code>), including view controller inventory, single-Pod local integration, and key safety practices verified during review.</p>
+<hr>
+<h2 id="1-4-tab-navigation-structure">1. 4-Tab Navigation Structure<a class="heading-anchor" href="#1-4-tab-navigation-structure" aria-label="Link to this section">#</a></h2>
+<p><code>MainTabBarController</code> applies <code>AINativeTheme</code> (adaptive light/dark palette) across 4 primary tabs, merging Device List, Family Management, and Pairing into the <strong>Mine</strong> tab as standalone menu entries:</p>
+<div class="mermaid-card"><pre class="mermaid">flowchart LR
+    Tab[&quot;MainTabBarController&quot;] --&gt; T1[&quot;Tab 1: AI Note\nAINoteHomeViewController&quot;]
+    Tab --&gt; T2[&quot;Tab 2: AI Translate\nAITranslateHomeViewController&quot;]
+    Tab --&gt; T3[&quot;Tab 3: AI Voice Chat\nEmotionChatViewController&quot;]
+    Tab --&gt; T4[&quot;Tab 4: Mine\nMineViewController&quot;]
+
+    T1 --&gt; N1[&quot;Recording: AINoteRecordingVC&quot;]
+    T1 --&gt; N2[&quot;Detail: AINoteDetailVC&quot;]
+    T1 --&gt; N3[&quot;Tools: AINoteToolsVC&quot;]
+
+    T2 --&gt; R1[&quot;Face-to-Face: AITranslateFaceToFaceVC&quot;]
+    T2 --&gt; R2[&quot;Simultaneous: AITranslateSimultaneousVC&quot;]
+    T2 --&gt; R3[&quot;Call Translate: AITranslateCallVC&quot;]
+    T2 --&gt; R4[&quot;History/Detail: AITranslateHistory(Detail)VC&quot;]
+
+    T4 --&gt; M1[&quot;Devices / Families / Pairing&quot;]
+    T4 --&gt; M2[&quot;Benefits / Cloud Sync / Preferences / Templates / Permissions&quot;]</pre></div>
+<blockquote><p><code>tuya-aivoice-ios-sdk-sample-objc.xcodeproj</code> uses <code>objectVersion = 77</code> <code>PBXFileSystemSynchronizedRootGroup</code>, so new <code>.h/.m</code> files under <code>tuya-aivoice-ios-sdk-sample-objc/</code> are automatically included without editing <code>project.pbxproj</code>.</p></blockquote>
+<hr>
+<h2 id="2-module-file-inventory">2. Module &amp; File Inventory<a class="heading-anchor" href="#2-module-file-inventory" aria-label="Link to this section">#</a></h2>
+<h3 id="21-shared-theme-viewscommon">2.1 Shared Theme (<code>Views/Common/</code>)<a class="heading-anchor" href="#21-shared-theme-viewscommon" aria-label="Link to this section">#</a></h3>
+<ul><li><code>AINativeTheme.{h,m}</code>: adaptive light/dark colors, typography &amp; monospaced numeral styles, cards/pills/gradients/badges/bottom-sheet helpers, nav/tab bar appearance helpers, and duration/size formatters.</li></ul>
+<h3 id="22-tab-1-ai-note-viewsainote">2.2 Tab 1: AI Note (<code>Views/AINote/</code>)<a class="heading-anchor" href="#22-tab-1-ai-note-viewsainote" aria-label="Link to this section">#</a></h3>
+<p>High-fidelity UIKit recreation of the <code>AINote</code> mini-app (streamlined by removing the top <code>Files / Mine</code> sub-tabs and bottom floating AI assistant bar):</p>
+<div class="table-wrap"><table><thead><tr><th>Files</th><th>Responsibilities &amp; Highlights</th></tr></thead><tbody><tr><td><code>AINoteHomeViewController.{h,m}</code></td><td>Header + points pill, <code>Start Recording</code> / <code>Call Recording</code> / <code>Import Audio</code> cards, folder/category/recycle-bin dropdown &amp; search (<code>ThingAudioNoteManager</code>), active recording banner, swipe actions</td></tr><tr><td><code>AINoteRecordingViewController.{h,m}</code></td><td>Minimal <code>#F7F8FA</code> canvas, large monospaced <code>00:00:00</code> timer, <strong><code>AINoteScrollingWaveformView</code> scrolling blue-cyan waveform with red playhead &amp; time ruler</strong>, gradient <code>AI Live Transcribe</code> expandable pill, 3-button dock</td></tr><tr><td><code>AINoteDetailViewController.{h,m}</code></td><td>Floating nav-bar <strong>capsule audio player</strong> (download / play / seek waveform), underline <strong><code>Transcript / Summary / Mind Map</code></strong> tabs, bold title + metadata + <code>+ Add</code> tags, expandable <strong>Smart Chapters</strong> card, pastel speaker pills, <strong>defensive JSON decoding &amp; Markdown rendering</strong>, and <strong><code>AINoteAIEmptyView</code> empty state + Generate button</strong></td></tr><tr><td><code>AINoteGenerateSheetViewController.{h,m}</code></td><td><strong>3-step Generate &amp; Template sheet</strong>: ① Smart Match / Custom → ② Template picker (language, speaker, image-text switches) → ③ More Templates (Recommended / My Templates 2-column grid)</td></tr><tr><td><code>AINoteMoreSheetViewController.{h,m}</code></td><td><strong>Grouped More sheet</strong>: Share (Share Link / Export), Content Management (Move Folder / Edit / Find &amp; Replace / Translate / Re-transcribe / Re-summarize), Delete (Remove Local Audio / Move to Recycle Bin)</td></tr><tr><td><code>AINoteToolsViewController.{h,m}</code></td><td>3-tab hub for Offline Transfer (BLE/AP), Local Audio Import, and multi-select Recording Merge</td></tr><tr><td><code>AINoteCategoryBar.{h,m}</code>, <code>AINoteFileCell.{h,m}</code>, <code>AINoteRecordingBannerView.{h,m}</code>, <code>AINoteTheme.{h,m}</code></td><td>Category bar, file cell, active banner, and AI Note color tokens</td></tr></tbody></table></div>
+<h3 id="23-tab-2-ai-translate-viewsaitranslate">2.3 Tab 2: AI Translate (<code>Views/AITranslate/</code>)<a class="heading-anchor" href="#23-tab-2-ai-translate-viewsaitranslate" aria-label="Link to this section">#</a></h3>
+<div class="table-wrap"><table><thead><tr><th>Files</th><th>Responsibilities &amp; Highlights</th></tr></thead><tbody><tr><td><code>AITranslateHomeViewController.{h,m}</code></td><td>Device badge + History button, embedded soft-blue <strong>Text Translation card</strong> (1500 chars, Copy, TTS Play/Stop), Simultaneous/Face-to-Face/Call hero cards, recent history preview</td></tr><tr><td><code>AITranslateFaceToFaceViewController.{h,m}</code></td><td>Standard &amp; <strong>180° flipped split-screen mode</strong>, dual <code>f2fChannel</code> controls, per-bubble TTS replay, TTS mode/output selectors, Send to AI Note</td></tr><tr><td><code>AITranslateSimultaneousViewController.{h,m}</code></td><td>Bilingual transcript stream, jump-to-bottom pill, live language updates, <strong>Live Room QR share sheet</strong> (<code>CIQRCodeGenerator</code>, copy/share URL, viewer count, close room)</td></tr><tr><td><code>AITranslateCallViewController.{h,m}</code></td><td>Pre-flight capability card (BLE online, BT audio, permissions &amp; agreement), device switcher, bilingual subtitles, error handling (<code>10061</code> / <code>10022</code>)</td></tr><tr><td><code>AITranslateHistoryViewController.{h,m}</code>, <code>AITranslateHistoryDetailViewController.{h,m}</code></td><td>Category filter, paging, batch delete, swipe Send-to-Note, waveform player, Copy All</td></tr><tr><td><code>AITranslateService.{h,m}</code>, <code>AITranslateStyle.{h,m}</code>, <code>AITranslateComponents.{h,m}</code></td><td>SDK bridge (prevents duplicate TTS callbacks), design tokens, searchable language picker</td></tr></tbody></table></div>
+<h3 id="24-tab-3-ai-voice-chat-viewsemotionchat">2.4 Tab 3: AI Voice Chat (<code>Views/EmotionChat/</code>)<a class="heading-anchor" href="#24-tab-3-ai-voice-chat-viewsemotionchat" aria-label="Link to this section">#</a></h3>
+<p>Reuses <code>EmotionChatViewController</code> and <code>EmotionAIStreamService</code>; see the <a href="./ai-agent-ios-guide.html">AI Agent iOS Integration Guide</a>.</p>
+<h3 id="25-tab-4-mine-viewsmine">2.5 Tab 4: Mine (<code>Views/Mine/</code>)<a class="heading-anchor" href="#25-tab-4-mine-viewsmine" aria-label="Link to this section">#</a></h3>
+<p><code>MineViewController</code> uses <code>UITableViewStyleInsetGrouped</code> with <code>UITableViewAutomaticDimension</code> section headers and dynamically sized <code>tableHeaderView</code> inside <code>viewDidLayoutSubviews</code>:</p>
+<ul><li><strong>Profile &amp; Benefits Hero Card</strong>: avatar/nickname editing, gradient benefits card (<code>ThingAudioBenefitsManager</code> v4.0 + HeyTuya quota fallback), 4-column usage strip.</li><li><strong>Devices &amp; Family Section</strong>: Device List (<code>DeviceManagementViewController</code>), Family Management (<code>ThingFamilyProtocol gotoFamilyManagement</code>), Add Device / Pairing (<code>ActivatorService</code> &amp; <code>CustomBLEPairingViewController</code>).</li><li><strong>5 Settings Sub-Pages</strong>:<ul><li><code>MineBenefitsViewController.{h,m}</code> — benefit cards, Usage History V3.0, points rules</li><li><code>MineCloudSyncViewController.{h,m}</code> — sync toggle (confirm on disable), Wi-Fi-only toggle, manual sync, safe cache cleanup</li><li><code>MinePreferencesViewController.{h,m}</code> — 3 explicit optimization toggles, personal hotword CRUD, industry preferences</li><li><code>MineCustomTemplatesViewController.{h,m}</code> — custom &amp; recommended templates, create/edit with AI prompt polish &amp; quota badge</li><li><code>MinePermissionsViewController.{h,m}</code> — Mic/BT/LocalNetwork permissions, AI agreement consent, device capabilities, composite availability check</li></ul></li></ul>
+<hr>
+<h2 id="3-dependencies-local-integration">3. Dependencies &amp; Local Integration<a class="heading-anchor" href="#3-dependencies-local-integration" aria-label="Link to this section">#</a></h2>
+<p><code>BizBundleDemo/Podfile</code> uses the <strong>public precompiled binary spec source + single local <code>:path</code> override</strong>:</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>ruby</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-ruby">source &#x27;https://github.com/CocoaPods/Specs.git&#x27;
+source &#x27;https://github.com/tuya/tuya-pod-specs.git&#x27;
+
+pod &#x27;ThingSmartAIVoiceBizBundle&#x27;, &#x27;~&gt; 7.11.0&#x27; # resolves to 7.11.0.8
+pod &#x27;TUniAudioDetectManager&#x27;, :path =&gt; &#x27;../../../TuyaSmart/ModulesFlexible/TUNIAudioDetectManager&#x27; # 7.11.15</code></pre></div>
+<p>Verified <code>Podfile.lock</code> versions:</p>
+<ul><li><code>ThingSmartAIVoiceBizBundle</code>: <code>7.11.0.8</code> (binary)</li><li><code>TUniAudioDetectManager</code>: <code>7.11.15</code> (local <code>:path</code>)</li><li><code>ThingAudioRecordInterface</code>: <code>1.14.2</code> (binary, unmodified)</li><li><code>ThingAudioRecordModule</code>: <code>1.15.14</code> (binary, unmodified)</li><li><code>ThingHealthWatchManager</code>: <code>1.3.14</code> (binary — cannot be stripped due to <code>TUNIWatchManager</code> import)</li><li><code>ThingSmartStreamChannelKit</code>: <code>2.6.4</code>, <code>ThingSmartStreamBizKit</code>: <code>2.4.0</code></li></ul>
+<hr>
+<h2 id="4-key-safety-lifecycle-practices">4. Key Safety &amp; Lifecycle Practices<a class="heading-anchor" href="#4-key-safety-lifecycle-practices" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Area</th><th>Safeguard</th></tr></thead><tbody><tr><td><strong>Original Audio Protection</strong></td><td><code>ThingAudioShareManager</code> and <code>AINoteDetailViewController</code> validate canonical/symlink-resolved paths under <code>NSTemporaryDirectory()</code> and reject <code>..</code> traversal so <code>Documents/voiceRecord/</code> originals are never deleted</td></tr><tr><td><strong>Timer Retain Cycles</strong></td><td><code>AITranslateCallViewController</code> and <code>AITranslateSimultaneousViewController</code> use block-based <code>NSTimer</code> with <code>weakSelf</code> and clean up on pop/dismiss in <code>viewDidDisappear:</code></td></tr><tr><td><strong>Duplicate TTS Prevention</strong></td><td><code>AITranslateService</code> suppresses legacy <code>NSNotification</code> dispatch when the native delegate bridge is registered</td></tr><tr><td><strong>Cell Reuse Hygiene</strong></td><td><code>MinePreferencesViewController</code> resets <code>textAlignment</code> on reused cells</td></tr></tbody></table></div>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../02-guides/transcribe-summary-translate-flow.html"><span class="pn-label">← Previous</span><span class="pn-title">AI Processing Flow</span></a>
+        <a class="pn-link next" href="../02-guides/ai-agent-ios-guide.html"><span class="pn-label">Next →</span><span class="pn-title">AI Agent Guide</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>Category: Integration &amp; Flow Guides</span>
+        <span>Source: <code>en/02-guides/demo-architecture-guide.md</code> · <a href="./demo-architecture-guide.md">Open Markdown</a> · <a href="../../zh/02-guides/demo-architecture-guide.html">中文</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="On This Page"><div class="toc-title">On This Page</div><ul class="toc-list"><li><a href="#1-4-tab-navigation-structure">1. 4-Tab Navigation Structure</a></li><li><a href="#2-module-file-inventory">2. Module &amp;amp; File Inventory</a></li><li class="toc-h3"><a href="#21-shared-theme-viewscommon">2.1 Shared Theme (Views/Common/)</a></li><li class="toc-h3"><a href="#22-tab-1-ai-note-viewsainote">2.2 Tab 1: AI Note (Views/AINote/)</a></li><li class="toc-h3"><a href="#23-tab-2-ai-translate-viewsaitranslate">2.3 Tab 2: AI Translate (Views/AITranslate/)</a></li><li class="toc-h3"><a href="#24-tab-3-ai-voice-chat-viewsemotionchat">2.4 Tab 3: AI Voice Chat (Views/EmotionChat/)</a></li><li class="toc-h3"><a href="#25-tab-4-mine-viewsmine">2.5 Tab 4: Mine (Views/Mine/)</a></li><li><a href="#3-dependencies-local-integration">3. Dependencies &amp;amp; Local Integration</a></li><li><a href="#4-key-safety-lifecycle-practices">4. Key Safety &amp;amp; Lifecycle Practices</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

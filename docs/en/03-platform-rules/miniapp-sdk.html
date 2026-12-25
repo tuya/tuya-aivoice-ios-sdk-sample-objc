@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MiniApp SDK Integration Rules · AI Voice Docs</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice Docs</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">MiniApp SDK</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="../../zh/03-platform-rules/miniapp-sdk.html">中文</a><a href="./miniapp-sdk.html" class="active">EN</a></div>
+      <a class="pill-link" href="./miniapp-sdk.md">View Markdown</a>
+      <a class="pill-link primary" href="../index.html">Docs Home</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="Filter docs…" aria-label="Filter docs…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Docs Center</div>
+    <a class="nav-link" href="../index.html"><span>Overview &amp; Navigation</span><span class="nav-tag">Hub</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown Index</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK Reference</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP Cloud APIs</span><span class="nav-tag updated">Updated</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Integration &amp; Flow Guides</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>AI Processing Flow</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab Guide</span><span class="nav-tag new">New</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI Agent Guide</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT Activation Guide</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Platform BizBundle Rules</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>Family Management</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>Device Control</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>Provisioning</span></a>
+    <a class="nav-link active" href="../03-platform-rules/miniapp-sdk.html"><span>MiniApp SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">Docs Center</a>
+          <span>/</span>
+          <span>Platform BizBundle Rules</span>
+          <span>/</span>
+          <span>MiniApp SDK</span>
+        </div>
+        <h1>MiniApp SDK Integration Rules</h1>
+        <div class="doc-meta">
+          <span class="badge badge-gray">Organized</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">Single-Pod (v7.11.0/develop)</span>
+          <span class="badge badge-gray">ZH / EN · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <blockquote class="callout-info"><p>Note: For <strong>pure Native integration</strong> (fully custom UI without the mini-program runtime), refer directly to the <a href="../01-sdk-reference/ios-native-sdk-api.html">Tuya AI Voice iOS Native SDK API Reference</a>. Use this document only when running Tuya mini-programs in hybrid mode.</p></blockquote>
+<p>The MiniApp SDK delivers a dual-thread runtime (QuickJS / JavaScriptCore / V8 logic layer + WebView view layer) covering development, deployment, analytics, and release workflows.</p>
+<h2 id="1-header-dependency">1. Header Dependency<a class="heading-anchor" href="#1-header-dependency" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartMiniAppBizBundle/ThingSmartMiniAppBizBundle.h&gt;</code></pre></div>
+<h2 id="2-initialization">2. Initialization<a class="heading-anchor" href="#2-initialization" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    [[ThingMiniAppClient initialClient] initialize];
+    return [[ThingModuleManager sharedInstance] application:application didFinishLaunchingWithOptions:launchOptions];
+}</code></pre></div>
+<h2 id="3-launching-mini-programs">3. Launching Mini-Programs<a class="heading-anchor" href="#3-launching-mini-programs" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">// By AppID (production release)
+[[ThingMiniAppClient coreClient] openMiniAppByAppId:@&quot;tydhopggfziofo1h9h&quot;];
+[[ThingMiniAppClient coreClient] openMiniAppByAppId:@&quot;tydhopggfziofo1h9h&quot; params:@{@&quot;key&quot;: @&quot;value&quot;}];
+[[ThingMiniAppClient coreClient] openMiniAppByAppId:@&quot;tydhopggfziofo1h9h&quot; appVersion:@&quot;1.0.0&quot; params:@{}];
+
+// By URL (specific page, production release only)
+[[ThingMiniAppClient coreClient] openMiniAppByUrl:@&quot;godzilla://tydhopggfziofo1h9h/pages/home/index&quot; params:@{}];
+
+// By QR code (production / dev / trial / IDE debug)
+[[ThingMiniAppClient coreClient] openMiniAppByQrcode:@&quot;qrcodeString&quot; params:@{}];</code></pre></div>
+<h3 id="31-common-routes-for-ai-note-ai-translate">3.1 Common Routes for AI Note &amp; AI Translate<a class="heading-anchor" href="#31-common-routes-for-ai-note-ai-translate" aria-label="Link to this section">#</a></h3>
+<p><strong>AI Note</strong> (<code>tyylldwlb8411tg8u2</code>):</p>
+<ul><li>Home: <code>thingSmart://miniApp?url=godzilla%3A%2F%2Ftyylldwlb8411tg8u2%2Fpages%2Fhome%2Findex</code></li><li>Recording: <code>thingSmart://miniApp?url=godzilla%3A%2F%2Ftyylldwlb8411tg8u2%2Fpages%2Fhome%2Findex%3FmodeKey%3DliveRecording</code></li><li>Simultaneous: <code>thingSmart://miniApp?url=godzilla%3A%2F%2Ftyylldwlb8411tg8u2%2Fpages%2Fhome%2Findex%3FmodeKey%3DsimultaneousInterpretation</code></li><li>Real-Time Transcription: <code>thingSmart://miniApp?url=godzilla%3A%2F%2Ftyylldwlb8411tg8u2%2Fpages%2Fhome%2Findex%3FmodeKey%3DrealTimeRecording</code></li></ul>
+<p><strong>AI Translate</strong> (<code>ty0u9m1s5ea1k71m2h</code>):</p>
+<ul><li>Home: <code>thingSmart://miniApp?url=godzilla%3A%2F%2Fty0u9m1s5ea1k71m2h%2Fpages%2Fhome%2Findex</code></li><li>Simultaneous: <code>thingSmart://miniApp?url=godzilla%3A%2F%2Fty0u9m1s5ea1k71m2h%2Fpages%2Fsimultaneous%2Findex</code></li><li>Face-to-Face: <code>thingSmart://miniApp?url=godzilla%3A%2F%2Fty0u9m1s5ea1k71m2h%2Fpages%2FFaceToFace%2Findex</code></li></ul>
+<h2 id="4-cache-preload-debugging">4. Cache, Preload &amp; Debugging<a class="heading-anchor" href="#4-cache-preload-debugging" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">[[ThingMiniAppClient coreClient] clearCache];
+[[ThingMiniAppClient coreClient] preloadMiniApp:@&quot;tydhopggfziofo1h9h&quot;];
+
+// Enable vConsole during development only
+[[ThingMiniAppClient debugClient] vConsoleDebugEnable:YES];</code></pre></div>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../03-platform-rules/device-provisioning.html"><span class="pn-label">← Previous</span><span class="pn-title">Provisioning</span></a>
+        <div></div>
+      </div>
+
+      <footer class="doc-footer">
+        <span>Category: Platform BizBundle Rules</span>
+        <span>Source: <code>en/03-platform-rules/miniapp-sdk.md</code> · <a href="./miniapp-sdk.md">Open Markdown</a> · <a href="../../zh/03-platform-rules/miniapp-sdk.html">中文</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="On This Page"><div class="toc-title">On This Page</div><ul class="toc-list"><li><a href="#1-header-dependency">1. Header Dependency</a></li><li><a href="#2-initialization">2. Initialization</a></li><li><a href="#3-launching-mini-programs">3. Launching Mini-Programs</a></li><li class="toc-h3"><a href="#31-common-routes-for-ai-note-ai-translate">3.1 Common Routes for AI Note &amp;amp; AI Translate</a></li><li><a href="#4-cache-preload-debugging">4. Cache, Preload &amp;amp; Debugging</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

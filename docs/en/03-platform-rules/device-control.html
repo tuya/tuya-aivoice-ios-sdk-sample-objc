@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Device Control &amp; Detail Integration Rules · AI Voice Docs</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice Docs</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">Device Control</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="../../zh/03-platform-rules/device-control.html">中文</a><a href="./device-control.html" class="active">EN</a></div>
+      <a class="pill-link" href="./device-control.md">View Markdown</a>
+      <a class="pill-link primary" href="../index.html">Docs Home</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="Filter docs…" aria-label="Filter docs…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Docs Center</div>
+    <a class="nav-link" href="../index.html"><span>Overview &amp; Navigation</span><span class="nav-tag">Hub</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown Index</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK Reference</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP Cloud APIs</span><span class="nav-tag updated">Updated</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Integration &amp; Flow Guides</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>AI Processing Flow</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab Guide</span><span class="nav-tag new">New</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI Agent Guide</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT Activation Guide</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Platform BizBundle Rules</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>Family Management</span></a>
+    <a class="nav-link active" href="../03-platform-rules/device-control.html"><span>Device Control</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>Provisioning</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>MiniApp SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">Docs Center</a>
+          <span>/</span>
+          <span>Platform BizBundle Rules</span>
+          <span>/</span>
+          <span>Device Control</span>
+        </div>
+        <h1>Device Control &amp; Detail Integration Rules</h1>
+        <div class="doc-meta">
+          <span class="badge badge-gray">Organized</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">Single-Pod (v7.11.0/develop)</span>
+          <span class="badge badge-gray">ZH / EN · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <p>Primary objects: <code>ThingSmartDeviceModel</code> and <code>ThingSmartDevice</code>.</p>
+<blockquote><p>In the refactored <code>BizBundleDemo</code>, Device List is merged into <strong>Tab 4: Mine → Device List</strong> (<code>DeviceManagementViewController</code>).</p></blockquote>
+<h2 id="1-query-device-list">1. Query Device List<a class="heading-anchor" href="#1-query-device-list" aria-label="Link to this section">#</a></h2>
+<p>Always fetch home details first before reading <code>deviceList</code>:</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">self.home = [ThingSmartHome homeWithHomeId:yourHomeId];
+self.deviceList = [self.home.deviceList copy];</code></pre></div>
+<h2 id="2-inspect-device-schema-dps">2. Inspect Device Schema (DPs)<a class="heading-anchor" href="#2-inspect-device-schema-dps" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">ThingSmartDevice *device = self.device;
+NSArray *schemas = device.deviceModel.schemaArray;</code></pre></div>
+<h2 id="3-device-detail-ui-bizbundle">3. Device Detail UI BizBundle<a class="heading-anchor" href="#3-device-detail-ui-bizbundle" aria-label="Link to this section">#</a></h2>
+<p>Official Docs: <a href="https://developer.tuya.com/cn/docs/app-development/devicedetail?id=Ka8qf8llmk83u" target="_blank" rel="noopener noreferrer">Device Detail BizBundle</a></p>
+<h3 id="31-required-infoplist-permissions">3.1 Required <code>Info.plist</code> Permissions<a class="heading-anchor" href="#31-required-infoplist-permissions" aria-label="Link to this section">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>xml</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-xml">&lt;key&gt;NSPhotoLibraryUsageDescription&lt;/key&gt;
+&lt;string&gt;Allow photo library access to upload device icons.&lt;/string&gt;
+&lt;key&gt;NSCameraUsageDescription&lt;/key&gt;
+&lt;string&gt;Allow camera access to capture device icons.&lt;/string&gt;
+&lt;key&gt;NSBluetoothAlwaysUsageDescription&lt;/key&gt;
+&lt;string&gt;Allow Bluetooth access to discover and connect devices.&lt;/string&gt;
+&lt;key&gt;NSBluetoothPeripheralUsageDescription&lt;/key&gt;
+&lt;string&gt;Enable Bluetooth to add or use Bluetooth devices.&lt;/string&gt;</code></pre></div>
+<h3 id="32-enable-mini-program-device-detail">3.2 Enable Mini-Program Device Detail<a class="heading-anchor" href="#32-enable-mini-program-device-detail" aria-label="Link to this section">#</a></h3>
+<p>In <code>thing_custom_config.json</code>:</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>json</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-json">{
+  &quot;config&quot;: {
+    &quot;device_detail_mini_program&quot;: true
+  }
+}</code></pre></div>
+<h3 id="33-navigate-to-device-detail">3.3 Navigate to Device Detail<a class="heading-anchor" href="#33-navigate-to-device-detail" aria-label="Link to this section">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartBizCore/ThingSmartBizCore.h&gt;
+#import &lt;ThingModuleServices/ThingDeviceDetailProtocol.h&gt;
+
+id&lt;ThingDeviceDetailProtocol&gt; impl = [[ThingSmartBizCore sharedInstance] serviceOfProtocol:@protocol(ThingDeviceDetailProtocol)];
+
+// Network diagnostic screen
+[impl gotoDeviceDetailNetworkViewControllerWithDeviceId:@&quot;DEVICE_ID&quot;];
+
+// Device detail screen
+ThingSmartDevice *device = [ThingSmartDevice deviceWithDeviceId:@&quot;DEVICE_ID&quot;];
+[impl gotoDeviceDetailDetailViewControllerWithDevice:device.deviceModel group:nil];
+
+// Group detail screen
+ThingSmartGroup *group = [ThingSmartGroup groupWithGroupId:@&quot;GROUP_ID&quot;];
+[impl gotoDeviceDetailDetailViewControllerWithDevice:nil group:group.groupModel];</code></pre></div>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../03-platform-rules/family-management.html"><span class="pn-label">← Previous</span><span class="pn-title">Family Management</span></a>
+        <a class="pn-link next" href="../03-platform-rules/device-provisioning.html"><span class="pn-label">Next →</span><span class="pn-title">Provisioning</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>Category: Platform BizBundle Rules</span>
+        <span>Source: <code>en/03-platform-rules/device-control.md</code> · <a href="./device-control.md">Open Markdown</a> · <a href="../../zh/03-platform-rules/device-control.html">中文</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="On This Page"><div class="toc-title">On This Page</div><ul class="toc-list"><li><a href="#1-query-device-list">1. Query Device List</a></li><li><a href="#2-inspect-device-schema-dps">2. Inspect Device Schema (DPs)</a></li><li><a href="#3-device-detail-ui-bizbundle">3. Device Detail UI BizBundle</a></li><li class="toc-h3"><a href="#31-required-infoplist-permissions">3.1 Required Info.plist Permissions</a></li><li class="toc-h3"><a href="#32-enable-mini-program-device-detail">3.2 Enable Mini-Program Device Detail</a></li><li class="toc-h3"><a href="#33-navigate-to-device-detail">3.3 Navigate to Device Detail</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

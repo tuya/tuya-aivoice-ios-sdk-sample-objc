@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Agent iOS Integration Guide (AI Voice Chat) · AI Voice Docs</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice Docs</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">AI Agent Guide</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="../../zh/02-guides/ai-agent-ios-guide.html">中文</a><a href="./ai-agent-ios-guide.html" class="active">EN</a></div>
+      <a class="pill-link" href="./ai-agent-ios-guide.md">View Markdown</a>
+      <a class="pill-link primary" href="../index.html">Docs Home</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="Filter docs…" aria-label="Filter docs…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Docs Center</div>
+    <a class="nav-link" href="../index.html"><span>Overview &amp; Navigation</span><span class="nav-tag">Hub</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown Index</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK Reference</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP Cloud APIs</span><span class="nav-tag updated">Updated</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Integration &amp; Flow Guides</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>AI Processing Flow</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab Guide</span><span class="nav-tag new">New</span></a>
+    <a class="nav-link active" href="../02-guides/ai-agent-ios-guide.html"><span>AI Agent Guide</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT Activation Guide</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Platform BizBundle Rules</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>Family Management</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>Device Control</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>Provisioning</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>MiniApp SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">Docs Center</a>
+          <span>/</span>
+          <span>Integration &amp; Flow Guides</span>
+          <span>/</span>
+          <span>AI Agent Guide</span>
+        </div>
+        <h1>AI Agent iOS Integration Guide (AI Voice Chat)</h1>
+        <div class="doc-meta">
+          <span class="badge badge-brand">Updated</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">Single-Pod (v7.11.0/develop)</span>
+          <span class="badge badge-gray">ZH / EN · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <p>Based on this Demo's Objective-C implementation (Tab 3 <strong><code>AI Voice Chat</code></strong> — <code>EmotionChatViewController</code> + <code>EmotionAIStreamService</code>), this guide explains how to integrate Tuya AI Stream agents for two independent modes: <strong>Message Chat</strong> (text + short voice) and <strong>Real-Time Call</strong> (continuous audio stream + multi-turn speech).</p>
+<h2 id="1-prerequisites">1. Prerequisites<a class="heading-anchor" href="#1-prerequisites" aria-label="Link to this section">#</a></h2>
+<ol><li>Create an app on Tuya Developer Platform, configure App Key/Secret, initialize the SDK (<code>AppDelegate.m</code>), and sign in (<code>AuthService</code>).</li><li>Confirm AI Agent and AI Stream capabilities are enabled and obtain your <code>solutionCode</code> and matching configuration.</li><li>Prepare an accessible <code>deviceId</code> (if using device proxy identity) or a valid <code>homeId</code> as <code>ownerId</code>.</li><li>Add <code>NSMicrophoneUsageDescription</code> to <code>Info.plist</code> and request microphone permission before recording.</li><li>Add the AI Stream SDK matching your project. This Demo declares <code>ThingSmartBusinessExtensionKitAIStreamExtra ~&gt; 7.11.0</code>, resolving to <strong><code>ThingSmartStreamChannelKit 2.6.4</code></strong> and <strong><code>ThingSmartStreamBizKit 2.4.0</code></strong>.</li></ol>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartStreamChannelKit/ThingSmartStreamChannelKit.h&gt;
+#import &lt;ThingSmartStreamBizKit/ThingSmartStreamBizKit.h&gt;</code></pre></div>
+<p>The Demo <code>Podfile</code> and app target use <strong><code>iOS 15.0</code></strong>.</p>
+<h2 id="2-configuration-parameters">2. Configuration Parameters<a class="heading-anchor" href="#2-configuration-parameters" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Parameter</th><th>Usage</th><th>Requirement</th></tr></thead><tbody><tr><td><code>solutionCode</code></td><td>Agent identifier used to fetch tokens (labeled Agent ID in Demo)</td><td>Required</td></tr><tr><td><code>ownerId</code></td><td>Token query scope (positive integer or current <code>homeId</code>)</td><td>Required per service contract</td></tr><tr><td><code>miniProgramId</code></td><td>Sent inside token request <code>extParams</code></td><td>Confirm whether required for your solution</td></tr><tr><td><code>useDeviceIdentity</code></td><td><code>NO</code> for App identity; <code>YES</code> for device proxy identity</td><td>Required</td></tr><tr><td><code>deviceId</code></td><td>Device ID when <code>useDeviceIdentity = YES</code></td><td>Conditional</td></tr><tr><td><code>ttsEnabled</code></td><td>Passed as <code>needTts</code> at session creation and gates local TTS playback</td><td>Default <code>YES</code></td></tr></tbody></table></div>
+<p>Demo writes test values inside <code>#if DEBUG</code> in <code>MainTabBarController.m</code> only; Release builds must supply production parameters.</p>
+<h2 id="3-foundation-architecture-flow">3. Foundation Architecture &amp; Flow<a class="heading-anchor" href="#3-foundation-architecture-flow" aria-label="Link to this section">#</a></h2>
+<p><img src="../../assets/ai-agent-foundation-flow.png" alt="Tuya AI Foundation and Agent Integration Flow" loading="lazy"></p>
+<div class="table-wrap"><table><thead><tr><th>Layer</th><th>Responsibility</th></tr></thead><tbody><tr><td>Host App</td><td>Entry points, input mode switch, permissions, captions/messages, call controls</td></tr><tr><td>Tuya SDK Foundation</td><td><code>ThingSmartStreamClient</code> (connection, token/session, events, data I/O); <code>ThingStreamRecorder</code> / <code>ThingStreamPlayer</code></td></tr><tr><td>Tuya Cloud Foundation</td><td>Auth, session/event scheduling, routing, and optional ASR/VAD/TTS services</td></tr><tr><td>Associated Agent</td><td>Generates AI responses without requiring the client to call models directly</td></tr></tbody></table></div>
+<p><code>connection</code>, <code>sessionId</code>, and <code>eventId</code> are distinct and non-interchangeable. Always dispatch UI updates onto the main thread.</p>
+<h3 id="mode-comparison">Mode Comparison<a class="heading-anchor" href="#mode-comparison" aria-label="Link to this section">#</a></h3>
+<div class="table-wrap"><table><thead><tr><th>Aspect</th><th>Message Chat: Text</th><th>Message Chat: Short Voice</th><th>Real-Time Call</th></tr></thead><tbody><tr><td>Uplink</td><td>Text packets</td><td>Opus audio chunks while pressed</td><td>Continuous PCM (16 kHz / Mono / 16-bit)</td></tr><tr><td>Event Lifecycle</td><td>One event per message</td><td>One event per voice utterance</td><td>Long-lived conversation event ended on hang-up</td></tr><tr><td>Responses</td><td>NLG (+ optional TTS)</td><td>ASR + NLG (+ optional TTS)</td><td>Multi-turn ASR + NLG (+ optional TTS)</td></tr></tbody></table></div>
+<h2 id="4-connecting-creating-a-session">4. Connecting &amp; Creating a Session<a class="heading-anchor" href="#4-connecting-creating-a-session" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">self.client = useDeviceIdentity
+    ? [ThingSmartStreamClient clientForAgentDevice:deviceId]
+    : [ThingSmartStreamClient clientForApp];
+[self.client addDelegate:self];
+
+void (^createSession)(void) = ^{
+    ThingStreamQueryAgentTokenParams *params = [ThingStreamQueryAgentTokenParams new];
+    params.solutionCode = solutionCode;
+    params.ownerId = ownerId;
+    params.api = @&quot;m.life.ai.token.get&quot;;
+    params.apiVerion = @&quot;1.0&quot;; // exact property spelling in current SDK
+    NSMutableDictionary *ext = [@{
+        @&quot;miniProgramId&quot;: miniProgramId ?: @&quot;&quot;,
+        @&quot;needTts&quot;: @(needTTS)
+    } mutableCopy];
+    if (isLiveCall) ext[@&quot;needAsr&quot;] = @YES;
+    if (useDeviceIdentity) ext[@&quot;deviceId&quot;] = deviceId;
+    params.extParams = ext;
+    [self.client createSessionWithQueryParams:params
+                             reuseDataChannel:NO
+                                cacheBasePath:cacheDirectory
+                                     userData:@&quot;&quot;
+                                   completion:^(ThingStreamSessionInfo *info, NSError *error) {
+        if (error || !info.sessionID.length) { return; }
+        self.sessionId = info.sessionID;
+    }];
+};
+if (self.client.isConnected) createSession();
+else [self.client connect:^(__unused NSString *connectionId) { createSession(); }];</code></pre></div>
+<h2 id="5-message-chat-text-short-voice">5. Message Chat (Text &amp; Short Voice)<a class="heading-anchor" href="#5-message-chat-text-short-voice" aria-label="Link to this section">#</a></h2>
+<h3 id="51-text-input">5.1 Text Input<a class="heading-anchor" href="#51-text-input" aria-label="Link to this section">#</a></h3>
+<p>Each text request executes <code>sendEventStart</code> → <code>sendTextData</code> → <code>sendEventEnd</code>, then receives replies asynchronously via delegate:</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">[self.client sendEventStart:self.sessionId userData:nil success:^(NSString *eventId) {
+    ThingStreamTextPacketModel *packet =
+        [ThingStreamTextPacketModel packetWithText:text sessionID:self.sessionId dataChannel:nil];
+    [self.client sendTextData:packet completion:^(BOOL success, NSError *error) {
+        if (!success) { return; }
+        [self.client sendEventEnd:eventId sessionId:self.sessionId userData:nil
+                       completion:^(BOOL ended, NSError *endError) {}];
+    }];
+} failure:^(NSError *error) {}];</code></pre></div>
+<h3 id="52-short-voice-input">5.2 Short Voice Input<a class="heading-anchor" href="#52-short-voice-input" aria-label="Link to this section">#</a></h3>
+<p>Uses <code>ThingStreamRecorderExtendConfig defaultOpusConfig</code>: create an Event, send <code>firstAudioPacket</code>, stream encoded packets inside <code>recorderDidRecVoicePacket:</code>, finish with <code>StreamEnd</code> + <code>sendEventEnd</code> (or <code>sendEventChatBreak</code> on cancel).</p>
+<h3 id="53-replies-asr-nlg-tts">5.3 Replies: ASR, NLG &amp; TTS<a class="heading-anchor" href="#53-replies-asr-nlg-tts" aria-label="Link to this section">#</a></h3>
+<ul><li><code>streamClientDidReceiveText:</code>: read <code>packet.text</code> (fallback UTF-8 <code>packet.payload</code>). For <code>ASR</code>, read <code>data.text</code>; for <code>NLG</code>, read <code>data.content</code> and <code>data.appendMode</code>. Track multi-turn rounds using <code>bizId</code> / event ID.</li><li><code>streamClientDidReceiveAudio:</code>: configure <code>ThingStreamPlayer</code> (<code>supportPlayWhileRecord = YES</code>) on <code>StreamStart</code> / <code>OnlyOne</code>, feed chunks via <code>feedData:isLast:</code>, and mark completion on <code>StreamEnd</code>.</li></ul>
+<h2 id="6-real-time-call">6. Real-Time Call<a class="heading-anchor" href="#6-real-time-call" aria-label="Link to this section">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">NSString *userData = @&quot;{\&quot;chatAttributes\&quot;:{\&quot;asr.enableVad\&quot;:true,\&quot;processing.interrupt\&quot;:true}}&quot;;
+[self.client sendEventStart:self.sessionId userData:userData success:^(NSString *eventId) {
+    self.eventId = eventId;
+    ThingStreamAudioPacketModel *first =
+        [ThingStreamAudioPacketModel packetWithPayload:nil sessionID:self.sessionId
+                                           dataChannel:nil streamFlag:ThingStreamPacketStreamFlagStreamStart
+                                             codecType:ThingStreamAttributeAudioCodecPCM
+                                              channels:ThingStreamAttributeAudioChannelsMono
+                                            sampleRate:16000 bitDepth:16];
+    [self.client sendAudioData:first completion:^(BOOL success, NSError *error) {
+        if (!success) { return; }
+        self.recorder = [[ThingStreamRecorder alloc] initWithDelegate:self];
+        ThingStreamRecorderExtendConfig *config = [ThingStreamRecorderExtendConfig defaultConfig];
+        config.vadModelPath = nil; // disables local VAD only; cloud VAD remains controlled by chatAttributes
+        [self.recorder updateRecorderExtendConfig:config];
+        [self.recorder initVoiceDetector];
+        [self.recorder startRecorder:YES];
+    }];
+} failure:^(NSError *error) {}];</code></pre></div>
+<p>Hang-up order: stop recorder → send <code>StreamEnd</code> → <code>sendEventEnd</code> → <code>closeSession:withCode:completion:</code> → remove delegate → <code>destroy</code> (device identity) or <code>disconnect</code> (App identity). Note that after a <code>ServerVAD</code> event, validate multi-turn event re-creation rules against your backend contract.</p>
+<h2 id="7-troubleshooting-reference-code">7. Troubleshooting &amp; Reference Code<a class="heading-anchor" href="#7-troubleshooting-reference-code" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Symptom</th><th>Check</th></tr></thead><tbody><tr><td>Token / Session failure</td><td>Login state, agent/home/device binding, <code>miniProgramId</code>, service enablement</td></tr><tr><td>Mic denied / start failure</td><td>Request permission, clean up created event</td></tr><tr><td>Disconnect / expired token</td><td>Stop uplink, reconnect, refresh token &amp; session</td></tr><tr><td>Missing ASR / NLG / TTS</td><td><code>needAsr</code> / <code>needTts</code>, audio format, player setup, audio route</td></tr></tbody></table></div>
+<p>Reference files:</p>
+<ul><li><code>tuya-aivoice-ios-sdk-sample-objc/Services/EmotionAIStreamService.{h,m}</code></li><li><code>tuya-aivoice-ios-sdk-sample-objc/Views/EmotionChat/EmotionChatViewController.{h,m}</code></li><li><code>tuya-aivoice-ios-sdk-sample-objc/Views/Main/MainTabBarController.m</code></li></ul>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../02-guides/demo-architecture-guide.html"><span class="pn-label">← Previous</span><span class="pn-title">Demo 4-Tab Guide</span></a>
+        <a class="pn-link next" href="../02-guides/bt-device-activation-flow.html"><span class="pn-label">Next →</span><span class="pn-title">BT Activation Guide</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>Category: Integration &amp; Flow Guides</span>
+        <span>Source: <code>en/02-guides/ai-agent-ios-guide.md</code> · <a href="./ai-agent-ios-guide.md">Open Markdown</a> · <a href="../../zh/02-guides/ai-agent-ios-guide.html">中文</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="On This Page"><div class="toc-title">On This Page</div><ul class="toc-list"><li><a href="#1-prerequisites">1. Prerequisites</a></li><li><a href="#2-configuration-parameters">2. Configuration Parameters</a></li><li><a href="#3-foundation-architecture-flow">3. Foundation Architecture &amp;amp; Flow</a></li><li class="toc-h3"><a href="#mode-comparison">Mode Comparison</a></li><li><a href="#4-connecting-creating-a-session">4. Connecting &amp;amp; Creating a Session</a></li><li><a href="#5-message-chat-text-short-voice">5. Message Chat (Text &amp;amp; Short Voice)</a></li><li class="toc-h3"><a href="#51-text-input">5.1 Text Input</a></li><li class="toc-h3"><a href="#52-short-voice-input">5.2 Short Voice Input</a></li><li class="toc-h3"><a href="#53-replies-asr-nlg-tts">5.3 Replies: ASR, NLG &amp;amp; TTS</a></li><li><a href="#6-real-time-call">6. Real-Time Call</a></li><li><a href="#7-troubleshooting-reference-code">7. Troubleshooting &amp;amp; Reference Code</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

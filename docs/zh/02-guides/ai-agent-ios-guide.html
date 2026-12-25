@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI 智能体 iOS 接入指南（AI 心声） · AI Voice 文档中心</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="打开菜单">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice 文档中心</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">AI 智能体接入指南</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="./ai-agent-ios-guide.html" class="active">中文</a><a href="../../en/02-guides/ai-agent-ios-guide.html">EN</a></div>
+      <a class="pill-link" href="./ai-agent-ios-guide.md">查看 Markdown</a>
+      <a class="pill-link primary" href="../index.html">文档总览</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="筛选文档…" aria-label="筛选文档…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">文档中心</div>
+    <a class="nav-link" href="../index.html"><span>文档总览与导航</span><span class="nav-tag">门户</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown 总索引</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK 接口参考</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP 云端接口</span><span class="nav-tag updated">已更新</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">业务接入与调用流程指南</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>转写/总结/翻译流程</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab 架构指南</span><span class="nav-tag new">新增</span></a>
+    <a class="nav-link active" href="../02-guides/ai-agent-ios-guide.html"><span>AI 智能体接入指南</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT 蓝牙设备激活</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">基础平台业务包接入规范</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>家庭管理</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>设备控制与详情</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>设备配网</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>小程序 SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">文档中心</a>
+          <span>/</span>
+          <span>业务接入与调用流程指南</span>
+          <span>/</span>
+          <span>AI 智能体接入指南</span>
+        </div>
+        <h1>AI 智能体 iOS 接入指南（AI 心声）</h1>
+        <div class="doc-meta">
+          <span class="badge badge-brand">已更新</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">单 Pod 发布（v7.11.0/develop）</span>
+          <span class="badge badge-gray">中/英双语 · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <p>本文依据本 Demo 的 Objective-C 实现（Tab 3 <strong><code>AI 心声</code></strong> — <code>EmotionChatViewController</code> + <code>EmotionAIStreamService</code>）编写，介绍通过涂鸦 AI 基座接入智能体的流程。业务分为两个独立模块：消息对话模块支持文字输入和短语音输入；实时电话模块支持持续音频流和多轮语音交互。示例中的标识均为占位符，接入时请使用自身项目的配置。</p>
+<h2 id="1-接入准备">1. 接入准备<a class="heading-anchor" href="#1-接入准备" aria-label="链接至此节">#</a></h2>
+<ol><li>完成涂鸦 iOS SDK 的应用创建、App Key / Secret 配置、SDK 初始化和用户登录。Demo 在 <code>AppDelegate.m</code> 初始化 SDK，登录流程见 <code>AuthService</code>。</li><li>确认已开通智能体及 AI Stream 能力，并取得与应用、用户或设备匹配的智能体标识和相关配置。</li><li>如使用设备身份，准备该账号可访问的设备 ID，并确认设备具备相应的智能体访问权限。使用家庭作为 <code>ownerId</code> 时，确保账号有可用家庭。</li><li>语音功能需配置 <code>NSMicrophoneUsageDescription</code>，并在录音前请求麦克风权限；拒绝授权时提示用户，不启动录音。</li><li>引入匹配版本的 AI Stream SDK。Demo <code>Podfile</code> 声明 <code>ThingSmartBusinessExtensionKitAIStreamExtra ~&gt; 7.11.0</code>，当前 <code>Podfile.lock</code> 解析出 <strong><code>ThingSmartStreamChannelKit 2.6.4</code></strong>、<strong><code>ThingSmartStreamBizKit 2.4.0</code></strong>。请使用交付给项目的依赖源与版本。</li></ol>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartStreamChannelKit/ThingSmartStreamChannelKit.h&gt;
+#import &lt;ThingSmartStreamBizKit/ThingSmartStreamBizKit.h&gt; // 录音、播放辅助类</code></pre></div>
+<p>Demo 的 <code>Podfile</code> 和主应用 Target 配置为 <strong><code>iOS 15.0</code></strong>；最终最低版本应同时满足所用 SDK 的要求。</p>
+<h2 id="2-配置参数">2. 配置参数<a class="heading-anchor" href="#2-配置参数" aria-label="链接至此节">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>参数</th><th>用途及 Demo 行为</th><th>接入要求</th></tr></thead><tbody><tr><td><code>solutionCode</code></td><td>查询智能体 Token 的标识；Demo 界面称为 Agent ID</td><td>必填，使用交付给客户的智能体标识</td></tr><tr><td><code>ownerId</code></td><td>Token 查询参数，优先使用配置的正整数，否则使用当前家庭 <code>homeId</code></td><td>按项目服务约定提供</td></tr><tr><td><code>miniProgramId</code></td><td>放入 Token 请求 <code>extParams</code>；未配置时 Demo 传空字符串</td><td>是否必填由具体智能体方案决定</td></tr><tr><td><code>useDeviceIdentity</code></td><td>选择 App 身份或设备代理身份</td><td>App 身份为 <code>NO</code>；设备身份为 <code>YES</code></td></tr><tr><td><code>deviceId</code></td><td>设备代理身份的设备 ID，并写入 Token 请求扩展参数</td><td><code>useDeviceIdentity = YES</code> 时必填</td></tr><tr><td><code>ttsEnabled</code></td><td>创建 Session 时作为 <code>needTts</code>；同时控制本地是否接收播放 TTS</td><td>默认 <code>YES</code>；创建 Session 前设置</td></tr><tr><td><code>productId</code>、<code>roleIds</code></td><td>Demo 配置对象中的产品和角色资料</td><td>未传入本指南 Token/Session 链路；不能据此认为切换本地角色会切换云端智能体</td></tr></tbody></table></div>
+<p>Demo 在 <code>MainTabBarController.m</code> 的 <code>#if DEBUG</code> 中保留 <code>EmotionAgentConfiguration</code> 调试配置；Release 环境不会获得测试值。客户应在业务配置流程中提供自身参数。</p>
+<h2 id="3-基座能力与整体流程">3. 基座能力与整体流程<a class="heading-anchor" href="#3-基座能力与整体流程" aria-label="链接至此节">#</a></h2>
+<p><img src="../../assets/ai-agent-foundation-flow.png" alt="涂鸦 AI 基座与智能体接入全流程" loading="lazy"></p>
+<p>本图为逻辑能力与数据流示意，不代表云端服务的物理部署。语音识别、回复生成和语音合成的可用性以项目开通能力及协议为准。</p>
+<h3 id="31-各层职责">3.1 各层职责<a class="heading-anchor" href="#31-各层职责" aria-label="链接至此节">#</a></h3>
+<div class="table-wrap"><table><thead><tr><th>层级</th><th>职责</th><th>与客户应用的关系</th></tr></thead><tbody><tr><td>客户 App</td><td>业务入口、输入方式切换、录音授权、字幕与消息展示、通话控制</td><td>消息对话和电话使用独立业务状态</td></tr><tr><td>涂鸦 SDK 基座</td><td><code>ThingSmartStreamClient</code> 提供连接、Token 查询与 Session 创建、Event 管理及数据收发；<code>ThingStreamRecorder</code> / <code>ThingStreamPlayer</code> 辅助采集、编码和播放</td><td>业务调用 SDK，无需自行实现长连接传输协议</td></tr><tr><td>涂鸦云端基座</td><td>鉴权、会话与事件调度、路由及结果分发，并按方案提供 ASR、VAD、TTS 能力</td><td>根据参数和方案关联智能体，返回文本、音频及状态事件</td></tr><tr><td>关联的智能体</td><td>理解输入并生成 AI 回复</td><td>通过云端基座接收输入并返回结果；客户 App 无需直连模型</td></tr></tbody></table></div>
+<p><code>connection</code> 是传输连接，<code>sessionId</code> 标识会话，<code>eventId</code> 标识一次事件，三者不可互换。回调不应假设在主线程，更新界面前切换到主线程。</p>
+<h3 id="32-两个业务模块对比">3.2 两个业务模块对比<a class="heading-anchor" href="#32-两个业务模块对比" aria-label="链接至此节">#</a></h3>
+<div class="table-wrap"><table><thead><tr><th>项目</th><th>消息对话：文字输入</th><th>消息对话：短语音输入</th><th>实时电话</th></tr></thead><tbody><tr><td>上行</td><td>文字消息</td><td>按住说话逐包发送 Opus 音频分包</td><td>通话期间持续上行 PCM（16 kHz / 单声道 / 16 bit）</td></tr><tr><td>事件方式</td><td>每条输入创建并结束 Event</td><td>每段输入创建并结束 Event</td><td>创建长对话 Event，持续发送；挂断结束</td></tr><tr><td>返回</td><td>NLG + 按配置 TTS</td><td>ASR + NLG + 按配置 TTS</td><td>多轮 ASR + NLG + 按配置 TTS</td></tr><tr><td>本地展示</td><td>用户文本、AI 回复</td><td>识别文本、AI 回复、可选回听</td><td>实时字幕、AI 语音、通话状态</td></tr></tbody></table></div>
+<h2 id="4-创建连接和-session">4. 创建连接和 Session<a class="heading-anchor" href="#4-创建连接和-session" aria-label="链接至此节">#</a></h2>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">self.client = useDeviceIdentity
+    ? [ThingSmartStreamClient clientForAgentDevice:deviceId]
+    : [ThingSmartStreamClient clientForApp];
+[self.client addDelegate:self];
+
+void (^createSession)(void) = ^{
+    ThingStreamQueryAgentTokenParams *params = [ThingStreamQueryAgentTokenParams new];
+    params.solutionCode = solutionCode;
+    params.ownerId = ownerId;
+    params.api = @&quot;m.life.ai.token.get&quot;;
+    params.apiVerion = @&quot;1.0&quot;; // 当前 SDK 属性拼写
+    NSMutableDictionary *ext = [@{
+        @&quot;miniProgramId&quot;: miniProgramId ?: @&quot;&quot;,
+        @&quot;needTts&quot;: @(needTTS)
+    } mutableCopy];
+    if (isLiveCall) ext[@&quot;needAsr&quot;] = @YES;
+    if (useDeviceIdentity) ext[@&quot;deviceId&quot;] = deviceId;
+    params.extParams = ext;
+    [self.client createSessionWithQueryParams:params
+                             reuseDataChannel:NO
+                                cacheBasePath:cacheDirectory
+                                     userData:@&quot;&quot;
+                                   completion:^(ThingStreamSessionInfo *info, NSError *error) {
+        if (error || !info.sessionID.length) { return; }
+        self.sessionId = info.sessionID;
+    }];
+};
+if (self.client.isConnected) createSession();
+else [self.client connect:^(__unused NSString *connectionId) { createSession(); }];</code></pre></div>
+<h2 id="5-消息对话模块">5. 消息对话模块<a class="heading-anchor" href="#5-消息对话模块" aria-label="链接至此节">#</a></h2>
+<h3 id="51-文字输入">5.1 文字输入<a class="heading-anchor" href="#51-文字输入" aria-label="链接至此节">#</a></h3>
+<p>每次文字请求执行 <code>sendEventStart</code> → <code>sendTextData</code> → <code>sendEventEnd</code>，再通过 delegate 异步接收回复。</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">[self.client sendEventStart:self.sessionId userData:nil success:^(NSString *eventId) {
+    ThingStreamTextPacketModel *packet =
+        [ThingStreamTextPacketModel packetWithText:text sessionID:self.sessionId dataChannel:nil];
+    [self.client sendTextData:packet completion:^(BOOL success, NSError *error) {
+        if (!success) { return; }
+        [self.client sendEventEnd:eventId sessionId:self.sessionId userData:nil
+                       completion:^(BOOL ended, NSError *endError) {}];
+    }];
+} failure:^(NSError *error) {}];</code></pre></div>
+<h3 id="52-短语音输入">5.2 短语音输入<a class="heading-anchor" href="#52-短语音输入" aria-label="链接至此节">#</a></h3>
+<p>短语音路径使用 <code>ThingStreamRecorderExtendConfig defaultOpusConfig</code>，创建 Event 后发送 <code>firstAudioPacket</code>，在 <code>recorderDidRecVoicePacket:</code> 中逐包发送编码音频，结束时发送 <code>StreamEnd</code> 和 <code>sendEventEnd</code>；取消时调用 <code>sendEventChatBreak</code>。</p>
+<h3 id="53-结果接收asrnlg-与-tts">5.3 结果接收：ASR、NLG 与 TTS<a class="heading-anchor" href="#53-结果接收asrnlg-与-tts" aria-label="链接至此节">#</a></h3>
+<ul><li><code>streamClientDidReceiveText:</code>：优先读取 <code>packet.text</code>，为空时按 UTF-8 解码 <code>packet.payload</code>。按 <code>bizType</code> 区分：<code>ASR</code> 读取 <code>data.text</code>；<code>NLG</code> 读取 <code>data.content</code> 与 <code>data.appendMode</code>。长对话建议结合 <code>bizId</code> / Event ID 与流标志管理每轮内容。</li><li><code>streamClientDidReceiveAudio:</code>：在 <code>StreamStart</code> 或 <code>OnlyOne</code> 时使用收到的音频格式配置 <code>ThingStreamPlayer</code>（<code>supportPlayWhileRecord = YES</code>），后续通过 <code>feedData:isLast:</code> 输入，<code>StreamEnd</code> 标记尾包。</li></ul>
+<h2 id="6-实时电话模块">6. 实时电话模块<a class="heading-anchor" href="#6-实时电话模块" aria-label="链接至此节">#</a></h2>
+<h3 id="61-启动实时事件与音频上行">6.1 启动实时事件与音频上行<a class="heading-anchor" href="#61-启动实时事件与音频上行" aria-label="链接至此节">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">NSString *userData = @&quot;{\&quot;chatAttributes\&quot;:{\&quot;asr.enableVad\&quot;:true,\&quot;processing.interrupt\&quot;:true}}&quot;;
+[self.client sendEventStart:self.sessionId userData:userData success:^(NSString *eventId) {
+    self.eventId = eventId;
+    ThingStreamAudioPacketModel *first =
+        [ThingStreamAudioPacketModel packetWithPayload:nil sessionID:self.sessionId
+                                           dataChannel:nil streamFlag:ThingStreamPacketStreamFlagStreamStart
+                                             codecType:ThingStreamAttributeAudioCodecPCM
+                                              channels:ThingStreamAttributeAudioChannelsMono
+                                            sampleRate:16000 bitDepth:16];
+    [self.client sendAudioData:first completion:^(BOOL success, NSError *error) {
+        if (!success) { return; }
+        self.recorder = [[ThingStreamRecorder alloc] initWithDelegate:self];
+        ThingStreamRecorderExtendConfig *config = [ThingStreamRecorderExtendConfig defaultConfig];
+        config.vadModelPath = nil; // 不启用本地 VAD，非关闭云端 VAD
+        [self.recorder updateRecorderExtendConfig:config];
+        [self.recorder initVoiceDetector];
+        [self.recorder startRecorder:YES];
+    }];
+} failure:^(NSError *error) {}];</code></pre></div>
+<p>在 <code>recorderDidRecVoice:</code> 中持续发送 <code>ThingStreamPacketStreamFlagStreaming</code> PCM 分包。静音开关仅跳过上行发送，字幕开关仅控制显示，播放开关仅控制本地 TTS 处理，三者独立维护。</p>
+<h3 id="62-挂断与资源释放">6.2 挂断与资源释放<a class="heading-anchor" href="#62-挂断与资源释放" aria-label="链接至此节">#</a></h3>
+<p>正常挂断顺序：停止录音 → 发送 <code>StreamEnd</code> → <code>sendEventEnd</code> → <code>closeSession:withCode:completion:</code> → 移除 delegate 并关闭连接（设备身份调 <code>destroy</code>，App 身份调 <code>disconnect</code>）。注意服务端发送 <code>ServerVAD</code> 后可能不再处理该 Event 的后续音频，多轮交互需按服务协议验证重建策略。</p>
+<h2 id="7-异常与参考代码">7. 异常与参考代码<a class="heading-anchor" href="#7-异常与参考代码" aria-label="链接至此节">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>场景</th><th>处理建议</th></tr></thead><tbody><tr><td>Token / Session 创建失败</td><td>检查登录态、智能体与家庭/设备归属、<code>miniProgramId</code> 及服务开通情况</td></tr><tr><td>麦克风拒绝或启动失败</td><td>提示授权并清理已创建事件</td></tr><tr><td>连接断开或 Token 过期</td><td>停止发送并引导重连、重新查询 Token 与创建 Session</td></tr><tr><td>无 ASR / NLG / TTS</td><td>核验 <code>needAsr</code> / <code>needTts</code>、音频格式、播放器初始化及音频路由</td></tr></tbody></table></div>
+<p>参考源码：</p>
+<ul><li><code>tuya-aivoice-ios-sdk-sample-objc/Services/EmotionAIStreamService.{h,m}</code></li><li><code>tuya-aivoice-ios-sdk-sample-objc/Views/EmotionChat/EmotionChatViewController.{h,m}</code></li><li><code>tuya-aivoice-ios-sdk-sample-objc/Views/Main/MainTabBarController.m</code></li></ul>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../02-guides/demo-architecture-guide.html"><span class="pn-label">← 上一篇</span><span class="pn-title">Demo 4-Tab 架构指南</span></a>
+        <a class="pn-link next" href="../02-guides/bt-device-activation-flow.html"><span class="pn-label">下一篇 →</span><span class="pn-title">BT 蓝牙设备激活</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>分类: 业务接入与调用流程指南</span>
+        <span>源码对照: <code>zh/02-guides/ai-agent-ios-guide.md</code> · <a href="./ai-agent-ios-guide.md">打开原稿</a> · <a href="../../en/02-guides/ai-agent-ios-guide.html">English</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li><a href="#1-接入准备">1. 接入准备</a></li><li><a href="#2-配置参数">2. 配置参数</a></li><li><a href="#3-基座能力与整体流程">3. 基座能力与整体流程</a></li><li class="toc-h3"><a href="#31-各层职责">3.1 各层职责</a></li><li class="toc-h3"><a href="#32-两个业务模块对比">3.2 两个业务模块对比</a></li><li><a href="#4-创建连接和-session">4. 创建连接和 Session</a></li><li><a href="#5-消息对话模块">5. 消息对话模块</a></li><li class="toc-h3"><a href="#51-文字输入">5.1 文字输入</a></li><li class="toc-h3"><a href="#52-短语音输入">5.2 短语音输入</a></li><li class="toc-h3"><a href="#53-结果接收asrnlg-与-tts">5.3 结果接收：ASR、NLG 与 TTS</a></li><li><a href="#6-实时电话模块">6. 实时电话模块</a></li><li class="toc-h3"><a href="#61-启动实时事件与音频上行">6.1 启动实时事件与音频上行</a></li><li class="toc-h3"><a href="#62-挂断与资源释放">6.2 挂断与资源释放</a></li><li><a href="#7-异常与参考代码">7. 异常与参考代码</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>

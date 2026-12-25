@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tuya AI Voice iOS Developer Docs</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice Docs</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">English</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="../zh/index.html">中文</a><a href="./index.html" class="active">EN</a></div>
+      <a class="pill-link" href="./README.md">README.md</a>
+      <a class="pill-link primary" href="./01-sdk-reference/ios-native-sdk-api.html">SDK API</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="Filter docs…" aria-label="Filter docs…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Docs Center</div>
+    <a class="nav-link active" href="./index.html"><span>Overview &amp; Navigation</span><span class="nav-tag">Hub</span></a>
+    <a class="nav-link" href="./README.md"><span>Markdown Index</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK Reference</div>
+    <a class="nav-link" href="./01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="./01-sdk-reference/cloud-api-reference.html"><span>ATOP Cloud APIs</span><span class="nav-tag updated">Updated</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Integration &amp; Flow Guides</div>
+    <a class="nav-link" href="./02-guides/transcribe-summary-translate-flow.html"><span>AI Processing Flow</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="./02-guides/demo-architecture-guide.html"><span>Demo 4-Tab Guide</span><span class="nav-tag new">New</span></a>
+    <a class="nav-link" href="./02-guides/ai-agent-ios-guide.html"><span>AI Agent Guide</span><span class="nav-tag updated">Updated</span></a>
+    <a class="nav-link" href="./02-guides/bt-device-activation-flow.html"><span>BT Activation Guide</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Platform BizBundle Rules</div>
+    <a class="nav-link" href="./03-platform-rules/family-management.html"><span>Family Management</span></a>
+    <a class="nav-link" href="./03-platform-rules/device-control.html"><span>Device Control</span></a>
+    <a class="nav-link" href="./03-platform-rules/device-provisioning.html"><span>Provisioning</span></a>
+    <a class="nav-link" href="./03-platform-rules/miniapp-sdk.html"><span>MiniApp SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout">
+    <main class="portal-content">
+      <section class="hero">
+        <div class="hero-eyebrow">v7.11.0/develop · Single-Pod Modular Release · ZH / EN</div>
+        <h1>Tuya AI Voice iOS Developer Docs</h1>
+        <p>Built for iOS Native integrators developing custom UI without the mini-program runtime. Every document is organized into 3 categories and maintained in both Chinese &amp; English (HTML + Markdown).</p>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          <a class="pill-link primary" href="./01-sdk-reference/ios-native-sdk-api.html">Browse iOS Native SDK API →</a>
+          <a class="pill-link" href="./02-guides/demo-architecture-guide.html">Demo 4-Tab Guide</a>
+          <a class="pill-link" href="./01-sdk-reference/cloud-api-reference.html">ATOP Cloud API</a>
+        </div>
+        <div class="stats-row"><div class="stat-card"><div class="stat-val">1 Pod</div><div class="stat-label">Only TUniAudioDetectManager 7.11.15</div></div><div class="stat-card"><div class="stat-val">9 + 1 + 1</div><div class="stat-label">9 New Modules + Core + FileLibrary</div></div><div class="stat-card"><div class="stat-val">62 Methods</div><div class="stat-label">Full ThingAudioDetectManagerNative parity</div></div><div class="stat-card"><div class="stat-val">10 × 2 × 2</div><div class="stat-label">10 Docs · ZH/EN · HTML/MD</div></div></div>
+      </section>
+
+      <section class="category-block">
+              <div class="category-header">
+                <h2>iOS Native SDK Reference</h2>
+                <span>Umbrella header, 9 modular singletons, 62 legacy methods, and ATOP cloud APIs</span>
+              </div>
+              <div class="card-grid"><div class="doc-card">
+                  <div>
+                    <div class="doc-card-top">
+                      <span class="doc-card-icon">🧩</span>
+                      <span class="badge badge-brand">Updated</span>
+                    </div>
+                    <h3>Tuya AI Voice iOS Native SDK API Reference</h3>
+                    <p>Single-Pod release (TUniAudioDetectManager 7.11.15), ThingAudioNativeSDK.h, 9 domain managers, FileLibrary, and all 62 legacy methods.</p>
+                  </div>
+                  <div class="doc-card-actions">
+                    <a class="card-btn html" href="./01-sdk-reference/ios-native-sdk-api.html">Open HTML</a>
+                    <a class="card-btn" href="./01-sdk-reference/ios-native-sdk-api.md">View MD</a>
+                    <a class="card-btn" href="../zh/01-sdk-reference/ios-native-sdk-api.html">中文</a>
+                  </div>
+                </div><div class="doc-card">
+                  <div>
+                    <div class="doc-card-top">
+                      <span class="doc-card-icon">☁️</span>
+                      <span class="badge badge-brand">Updated</span>
+                    </div>
+                    <h3>Tuya AI Voice Cloud API Reference (ATOP)</h3>
+                    <p>Benefits V4.0, Usage V3.0, Edit V2.0, Export V3.0, sync switch, hotwords, templates, action items, live rooms, VAS, and filebox APIs.</p>
+                  </div>
+                  <div class="doc-card-actions">
+                    <a class="card-btn html" href="./01-sdk-reference/cloud-api-reference.html">Open HTML</a>
+                    <a class="card-btn" href="./01-sdk-reference/cloud-api-reference.md">View MD</a>
+                    <a class="card-btn" href="../zh/01-sdk-reference/cloud-api-reference.html">中文</a>
+                  </div>
+                </div></div>
+            </section><section class="category-block">
+              <div class="category-header">
+                <h2>Integration &amp; Flow Guides</h2>
+                <span>AI processing pipeline, Demo 4-Tab architecture, AI Agent, and BT activation</span>
+              </div>
+              <div class="card-grid"><div class="doc-card">
+                  <div>
+                    <div class="doc-card-top">
+                      <span class="doc-card-icon">⚡</span>
+                      <span class="badge badge-brand">Updated</span>
+                    </div>
+                    <h3>Transcribe / Summary / Translate Flow</h3>
+                    <p>Pre-flight check, async delegate handling, recursive JSON decoding, Markdown/chapters/mind map rendering, and dual-write editing.</p>
+                  </div>
+                  <div class="doc-card-actions">
+                    <a class="card-btn html" href="./02-guides/transcribe-summary-translate-flow.html">Open HTML</a>
+                    <a class="card-btn" href="./02-guides/transcribe-summary-translate-flow.md">View MD</a>
+                    <a class="card-btn" href="../zh/02-guides/transcribe-summary-translate-flow.html">中文</a>
+                  </div>
+                </div><div class="doc-card">
+                  <div>
+                    <div class="doc-card-top">
+                      <span class="doc-card-icon">📱</span>
+                      <span class="badge badge-green">New</span>
+                    </div>
+                    <h3>BizBundleDemo 4-Tab Architecture Guide</h3>
+                    <p>AI Note / AI Translate / AI Voice Chat / Mine inventory, capsule player, 3-step Generate &amp; More sheets, Podfile setup, and safeguards.</p>
+                  </div>
+                  <div class="doc-card-actions">
+                    <a class="card-btn html" href="./02-guides/demo-architecture-guide.html">Open HTML</a>
+                    <a class="card-btn" href="./02-guides/demo-architecture-guide.md">View MD</a>
+                    <a class="card-btn" href="../zh/02-guides/demo-architecture-guide.html">中文</a>
+                  </div>
+                </div><div class="doc-card">
+                  <div>
+                    <div class="doc-card-top">
+                      <span class="doc-card-icon">🤖</span>
+                      <span class="badge badge-brand">Updated</span>
+                    </div>
+                    <h3>AI Agent iOS Integration Guide</h3>
+                    <p>Message chat, short voice, and real-time voice call using ThingSmartStreamChannelKit 2.6.4 and ThingSmartStreamBizKit 2.4.0.</p>
+                  </div>
+                  <div class="doc-card-actions">
+                    <a class="card-btn html" href="./02-guides/ai-agent-ios-guide.html">Open HTML</a>
+                    <a class="card-btn" href="./02-guides/ai-agent-ios-guide.md">View MD</a>
+                    <a class="card-btn" href="../zh/02-guides/ai-agent-ios-guide.html">中文</a>
+                  </div>
+                </div><div class="doc-card">
+                  <div>
+                    <div class="doc-card-top">
+                      <span class="doc-card-icon">🎧</span>
+                      <span class="badge badge-gray">Organized</span>
+                    </div>
+                    <h3>BT Bluetooth Device Activation Guide</h3>
+                    <p>Query connected Bluetooth devices and activate unauthorized BT hardware via ThingSmartBTService.</p>
+                  </div>
+                  <div class="doc-card-actions">
+                    <a class="card-btn html" href="./02-guides/bt-device-activation-flow.html">Open HTML</a>
+                    <a class="card-btn" href="./02-guides/bt-device-activation-flow.md">View MD</a>
+                    <a class="card-btn" href="../zh/02-guides/bt-device-activation-flow.html">中文</a>
+                  </div>
+                </div></div>
+            </section><section class="category-block">
+              <div class="category-header">
+                <h2>Platform BizBundle Rules</h2>
+                <span>Home, device control, provisioning, and optional hybrid MiniApp SDK</span>
+              </div>
+              <div class="card-grid"><div class="doc-card">
+                  <div>
+                    <div class="doc-card-top">
+                      <span class="doc-card-icon">🏠</span>
+                      <span class="badge badge-gray">Organized</span>
+                    </div>
+                    <h3>Family Management Rules</h3>
+                    <p>ThingSmartHomeManager / ThingSmartHome list, details, and cache (merged into Mine tab in Demo).</p>
+                  </div>
+                  <div class="doc-card-actions">
+                    <a class="card-btn html" href="./03-platform-rules/family-management.html">Open HTML</a>
+                    <a class="card-btn" href="./03-platform-rules/family-management.md">View MD</a>
+                    <a class="card-btn" href="../zh/03-platform-rules/family-management.html">中文</a>
+                  </div>
+                </div><div class="doc-card">
+                  <div>
+                    <div class="doc-card-top">
+                      <span class="doc-card-icon">🔧</span>
+                      <span class="badge badge-gray">Organized</span>
+                    </div>
+                    <h3>Device Control &amp; Detail Rules</h3>
+                    <p>Device list, DP schema inspection, Device Detail UI BizBundle, and Info.plist permissions.</p>
+                  </div>
+                  <div class="doc-card-actions">
+                    <a class="card-btn html" href="./03-platform-rules/device-control.html">Open HTML</a>
+                    <a class="card-btn" href="./03-platform-rules/device-control.md">View MD</a>
+                    <a class="card-btn" href="../zh/03-platform-rules/device-control.html">中文</a>
+                  </div>
+                </div><div class="doc-card">
+                  <div>
+                    <div class="doc-card-top">
+                      <span class="doc-card-icon">📡</span>
+                      <span class="badge badge-gray">Organized</span>
+                    </div>
+                    <h3>Device Provisioning Rules</h3>
+                    <p>ThingSmartHomeDataProtocol registration, ThingActivatorProtocol flow, and QR scanner.</p>
+                  </div>
+                  <div class="doc-card-actions">
+                    <a class="card-btn html" href="./03-platform-rules/device-provisioning.html">Open HTML</a>
+                    <a class="card-btn" href="./03-platform-rules/device-provisioning.md">View MD</a>
+                    <a class="card-btn" href="../zh/03-platform-rules/device-provisioning.html">中文</a>
+                  </div>
+                </div><div class="doc-card">
+                  <div>
+                    <div class="doc-card-top">
+                      <span class="doc-card-icon">🧱</span>
+                      <span class="badge badge-gray">Organized</span>
+                    </div>
+                    <h3>MiniApp SDK Rules</h3>
+                    <p>Hybrid mode reference: ThingSmartMiniAppBizBundle init, AI Note / AI Translate routes, and vConsole.</p>
+                  </div>
+                  <div class="doc-card-actions">
+                    <a class="card-btn html" href="./03-platform-rules/miniapp-sdk.html">Open HTML</a>
+                    <a class="card-btn" href="./03-platform-rules/miniapp-sdk.md">View MD</a>
+                    <a class="card-btn" href="../zh/03-platform-rules/miniapp-sdk.html">中文</a>
+                  </div>
+                </div></div>
+            </section>
+
+      <section class="migration-card">
+        <h3>Legacy Filename Migration Map</h3>
+        <div class="table-wrap" style="margin-bottom:0">
+          <table>
+            <thead><tr><th>Legacy Filename</th><th>New Path (mirrored in zh/ &amp; en/, .md + .html)</th></tr></thead>
+            <tbody><tr><td><code>涂鸦-iOS-SDK接口文档.md / .html</code></td><td><code>{zh,en}/01-sdk-reference/ios-native-sdk-api.{md,html}</code></td></tr><tr><td><code>涂鸦云端接口文档.md</code></td><td><code>{zh,en}/01-sdk-reference/cloud-api-reference.{md,html}</code></td></tr><tr><td><code>涂鸦-iOS-Native-SDK转写总结翻译流程.md</code></td><td><code>{zh,en}/02-guides/transcribe-summary-translate-flow.{md,html}</code></td></tr><tr><td><code>(New / 新增)</code></td><td><code>{zh,en}/02-guides/demo-architecture-guide.{md,html}</code></td></tr><tr><td><code>AI智能体-iOS接入指南.md</code></td><td><code>{zh,en}/02-guides/ai-agent-ios-guide.{md,html}</code></td></tr><tr><td><code>蓝牙设备激活流程.md</code></td><td><code>{zh,en}/02-guides/bt-device-activation-flow.{md,html}</code></td></tr><tr><td><code>family_rules.md</code></td><td><code>{zh,en}/03-platform-rules/family-management.{md,html}</code></td></tr><tr><td><code>device_rules.md</code></td><td><code>{zh,en}/03-platform-rules/device-control.{md,html}</code></td></tr><tr><td><code>activator_rules.md</code></td><td><code>{zh,en}/03-platform-rules/device-provisioning.{md,html}</code></td></tr><tr><td><code>miniapp_rules.md</code></td><td><code>{zh,en}/03-platform-rules/miniapp-sdk.{md,html}</code></td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="doc-footer">
+        <span>Baseline: <code>TUniAudioDetectManager 7.11.15</code> · <code>ThingAudioRecordInterface 1.14.2</code> · <code>ThingAudioRecordModule 1.15.14</code></span>
+        <span>Demo branch: <code>feature/arch-optimization</code></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="../assets/docs.js"></script>
+</body>
+</html>

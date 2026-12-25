@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BizBundleDemo 4-Tab 架构与高保真 Native 页面指南 · AI Voice 文档中心</title>
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="打开菜单">☰</button>
+      <a class="brand-link" href="../index.html">
+        <span class="brand-badge">TY</span>
+        <span>AI Voice 文档中心</span>
+      </a>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-doc-title">Demo 4-Tab 架构指南</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language"><a href="./demo-architecture-guide.html" class="active">中文</a><a href="../../en/02-guides/demo-architecture-guide.html">EN</a></div>
+      <a class="pill-link" href="./demo-architecture-guide.md">查看 Markdown</a>
+      <a class="pill-link primary" href="../index.html">文档总览</a>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+  <div class="sidebar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="nav-search" placeholder="筛选文档…" aria-label="筛选文档…">
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">文档中心</div>
+    <a class="nav-link" href="../index.html"><span>文档总览与导航</span><span class="nav-tag">门户</span></a>
+    <a class="nav-link" href="../README.md"><span>Markdown 总索引</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">iOS Native SDK 接口参考</div>
+    <a class="nav-link" href="../01-sdk-reference/ios-native-sdk-api.html"><span>iOS Native SDK API</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../01-sdk-reference/cloud-api-reference.html"><span>ATOP 云端接口</span><span class="nav-tag updated">已更新</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">业务接入与调用流程指南</div>
+    <a class="nav-link" href="../02-guides/transcribe-summary-translate-flow.html"><span>转写/总结/翻译流程</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link active" href="../02-guides/demo-architecture-guide.html"><span>Demo 4-Tab 架构指南</span><span class="nav-tag new">新增</span></a>
+    <a class="nav-link" href="../02-guides/ai-agent-ios-guide.html"><span>AI 智能体接入指南</span><span class="nav-tag updated">已更新</span></a>
+    <a class="nav-link" href="../02-guides/bt-device-activation-flow.html"><span>BT 蓝牙设备激活</span></a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">基础平台业务包接入规范</div>
+    <a class="nav-link" href="../03-platform-rules/family-management.html"><span>家庭管理</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-control.html"><span>设备控制与详情</span></a>
+    <a class="nav-link" href="../03-platform-rules/device-provisioning.html"><span>设备配网</span></a>
+    <a class="nav-link" href="../03-platform-rules/miniapp-sdk.html"><span>小程序 SDK</span></a>
+  </div>
+</aside>
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+  <div class="layout with-toc">
+    <main class="content">
+      <div class="doc-header">
+        <div class="breadcrumb">
+          <a href="../index.html">文档中心</a>
+          <span>/</span>
+          <span>业务接入与调用流程指南</span>
+          <span>/</span>
+          <span>Demo 4-Tab 架构指南</span>
+        </div>
+        <h1>BizBundleDemo 4-Tab 架构与高保真 Native 页面指南</h1>
+        <div class="doc-meta">
+          <span class="badge badge-green">新增</span>
+          <span class="badge badge-blue">TUniAudioDetectManager 7.11.15</span>
+          <span class="badge badge-gray">单 Pod 发布（v7.11.0/develop）</span>
+          <span class="badge badge-gray">中/英双语 · HTML + Markdown</span>
+        </div>
+      </div>
+
+      <article class="markdown-body">
+        <p>本文记录 <code>BizBundleDemo</code>（分支 <code>feature/arch-optimization</code>）围绕 <code>TUniAudioDetectManager</code>（<code>7.11.15</code>）重构后的 <strong>4-Tab 纯 Native 架构</strong>、页面模块清单、本地单 Pod 联调方式及审核修复的关键安全边界。</p>
+<hr>
+<h2 id="1-整体-4-tab-导航结构">1. 整体 4-Tab 导航结构<a class="heading-anchor" href="#1-整体-4-tab-导航结构" aria-label="链接至此节">#</a></h2>
+<p><code>MainTabBarController</code> 统一使用 <code>AINativeTheme</code>（支持浅/深色动态语义色），共包含 4 个主 Tab，并将设备列表、家庭管理、配网功能并入「我的」Tab 作为独立菜单项：</p>
+<div class="mermaid-card"><pre class="mermaid">flowchart LR
+    Tab[&quot;MainTabBarController&quot;] --&gt; T1[&quot;Tab 1：AI Note\nAINoteHomeViewController&quot;]
+    Tab --&gt; T2[&quot;Tab 2：AI Translate\nAITranslateHomeViewController&quot;]
+    Tab --&gt; T3[&quot;Tab 3：AI 心声\nEmotionChatViewController&quot;]
+    Tab --&gt; T4[&quot;Tab 4：我的\nMineViewController&quot;]
+
+    T1 --&gt; N1[&quot;录音页：AINoteRecordingVC&quot;]
+    T1 --&gt; N2[&quot;详情页：AINoteDetailVC&quot;]
+    T1 --&gt; N3[&quot;工具中心：AINoteToolsVC&quot;]
+
+    T2 --&gt; R1[&quot;面对面：AITranslateFaceToFaceVC&quot;]
+    T2 --&gt; R2[&quot;同声传译：AITranslateSimultaneousVC&quot;]
+    T2 --&gt; R3[&quot;通话翻译：AITranslateCallVC&quot;]
+    T2 --&gt; R4[&quot;历史/详情：AITranslateHistory(Detail)VC&quot;]
+
+    T4 --&gt; M1[&quot;设备列表 / 家庭管理 / 添加配网&quot;]
+    T4 --&gt; M2[&quot;权益中心 / 云同步 / 偏好词库 / 自定义模板 / 权限授权&quot;]</pre></div>
+<blockquote><p>Xcode 工程 <code>tuya-aivoice-ios-sdk-sample-objc.xcodeproj</code> 采用 <code>objectVersion = 77</code> 的 <code>PBXFileSystemSynchronizedRootGroup</code>，<code>tuya-aivoice-ios-sdk-sample-objc/</code> 下的新增 <code>.h/.m</code> 会自动纳入 Target，无需手动编辑 <code>project.pbxproj</code>。</p></blockquote>
+<hr>
+<h2 id="2-各-tab-页面与文件清单">2. 各 Tab 页面与文件清单<a class="heading-anchor" href="#2-各-tab-页面与文件清单" aria-label="链接至此节">#</a></h2>
+<h3 id="21-共享主题viewscommon">2.1 共享主题（<code>Views/Common/</code>）<a class="heading-anchor" href="#21-共享主题viewscommon" aria-label="链接至此节">#</a></h3>
+<ul><li><code>AINativeTheme.{h,m}</code>：全局浅/深色动态色板、字号与等宽数字排版、卡片/胶囊/渐变按钮/徽标/底部弹层样式、<code>applyNavigationBarAppearance:</code> 与 <code>applyTabBarAppearance:</code>、字节与时长格式化工具。</li></ul>
+<h3 id="22-tab-1ai-noteviewsainote">2.2 Tab 1：AI Note（<code>Views/AINote/</code>）<a class="heading-anchor" href="#22-tab-1ai-noteviewsainote" aria-label="链接至此节">#</a></h3>
+<p>高保真还原 <code>AINote</code> 小程序核心视觉与业务流程（已按精简需求移除顶部 <code>文件 / 我的</code> 子切换栏与底部 AI 助手悬浮输入框）：</p>
+<div class="table-wrap"><table><thead><tr><th>文件</th><th>职责与亮点</th></tr></thead><tbody><tr><td><code>AINoteHomeViewController.{h,m}</code></td><td>顶部标题与积分入口、<code>开始录音</code>/<code>电话录音</code>/<code>导入音频</code> hero 卡片、分类/文件夹/回收站下拉与搜索（<code>ThingAudioNoteManager</code>）、活动录音横幅、文件卡片列表（左滑重命名/移动/删除/恢复）</td></tr><tr><td><code>AINoteRecordingViewController.{h,m}</code></td><td>极简 <code>#F7F8FA</code> 画布、超大等宽 <code>00:00:00</code> 计时器、<strong><code>AINoteScrollingWaveformView</code> 蓝青渐变实时滚动声波 + 红色游标线与时间尺</strong>、蓝紫粉渐变 <code>AI 实时转写</code> 展开/收起胶囊、底部三栏控制栏（音源切换 / 开始暂停继续 / 完成）</td></tr><tr><td><code>AINoteDetailViewController.{h,m}</code></td><td>导航栏居中 <strong>圆角胶囊播放器</strong>（下载 / 播放暂停 / 可点击 Seek 波形条）、下划线 <strong><code>转写 / 总结 / 思维导图</code></strong> 三栏、标题+元信息+<code>+ 添加</code>标签行、<strong>可展开「智能章节」卡片</strong>、马卡龙色说话人胶囊；<strong>完整 JSON 解包与 Markdown 渲染（屏蔽原始 JSON）</strong>；<strong><code>AINoteAIEmptyView</code> 空态图 + 生成按钮</strong></td></tr><tr><td><code>AINoteGenerateSheetViewController.{h,m}</code></td><td><strong>3 步生成与模板弹层</strong>：① 生成转写与总结（智能匹配 / 自定义）→ ② 选择模板（横向卡片 + 总结语言 / 区分说话人 / 图文总结开关）→ ③ 更多模板（模板推荐 / 我的模板双列网格）</td></tr><tr><td><code>AINoteMoreSheetViewController.{h,m}</code></td><td><strong>分组「更多」弹层</strong>：分享（分享链接 / 导出）、内容管理（移至文件夹 / 编辑 / 查找替换 / 翻译转写 / 重新转写 / 重新总结）、删除（移除本地音频 / 删除）</td></tr><tr><td><code>AINoteToolsViewController.{h,m}</code></td><td>3-Tab 工具中心：离线传输（BLE/AP 进度与通道切换）、本地音频导入（进度/重试/取消/失败列表）、多选录音合并</td></tr><tr><td><code>AINoteCategoryBar.{h,m}</code>、<code>AINoteFileCell.{h,m}</code>、<code>AINoteRecordingBannerView.{h,m}</code>、<code>AINoteTheme.{h,m}</code></td><td>分类条、高保真文件卡片、活动录音悬浮横幅与 AI Note 专属配色</td></tr></tbody></table></div>
+<h3 id="23-tab-2ai-translateviewsaitranslate">2.3 Tab 2：AI Translate（<code>Views/AITranslate/</code>）<a class="heading-anchor" href="#23-tab-2ai-translateviewsaitranslate" aria-label="链接至此节">#</a></h3>
+<p>高保真还原 <code>AITranslate</code> 小程序全部核心翻译场景：</p>
+<div class="table-wrap"><table><thead><tr><th>文件</th><th>职责与亮点</th></tr></thead><tbody><tr><td><code>AITranslateHomeViewController.{h,m}</code></td><td>顶部设备徽标与历史入口、内嵌柔蓝 <strong>文本翻译卡片</strong>（1500 字输入、语言切换、复制、TTS 播放/停止）、同声传译/面对面/通话翻译 Hero 卡片、近期历史预览</td></tr><tr><td><code>AITranslateFaceToFaceViewController.{h,m}</code></td><td>支持普通与 <strong>180° 顶部翻转分屏模式</strong>、左右独立 <code>f2fChannel</code> 开关、单句 TTS 重播、TTS 播报模式与输出切换、发送到 AI Note</td></tr><tr><td><code>AITranslateSimultaneousViewController.{h,m}</code></td><td>实时双语字幕流、回到底部提示胶囊、录音中切换语言（<code>updateParamsWithDeviceId:</code>）、同传 <strong>直播间分享弹层</strong>（<code>CIQRCodeGenerator</code> 二维码、链接复制与系统分享、在线人数、关闭房间）</td></tr><tr><td><code>AITranslateCallViewController.{h,m}</code></td><td>通话翻译前置能力检查卡（BLE 在线 / 蓝牙音频 / 权限与协议状态）、设备切换、双语字幕与错误码提示（<code>10061</code> / <code>10022</code>）</td></tr><tr><td><code>AITranslateHistoryViewController.{h,m}</code>、<code>AITranslateHistoryDetailViewController.{h,m}</code></td><td>分类筛选、分页列表、多选批量删除、左滑发送到 AI Note、详情波形播放、复制全部</td></tr><tr><td><code>AITranslateService.{h,m}</code>、<code>AITranslateStyle.{h,m}</code>、<code>AITranslateComponents.{h,m}</code></td><td>SDK 桥接封装（动态兼容 TTS delegate 与旧通知且防重复分发）、设计令牌与可搜索语言选择器</td></tr></tbody></table></div>
+<h3 id="24-tab-3ai-心声viewsemotionchat">2.4 Tab 3：AI 心声（<code>Views/EmotionChat/</code>）<a class="heading-anchor" href="#24-tab-3ai-心声viewsemotionchat" aria-label="链接至此节">#</a></h3>
+<p>直接复用现有 <code>EmotionChatViewController</code> 与 <code>EmotionAIStreamService</code>，接入流程见 <a href="./ai-agent-ios-guide.html">AI 智能体 iOS 接入指南</a>。</p>
+<h3 id="25-tab-4我的viewsmine">2.5 Tab 4：我的（<code>Views/Mine/</code>）<a class="heading-anchor" href="#25-tab-4我的viewsmine" aria-label="链接至此节">#</a></h3>
+<p><code>MineViewController</code> 继承 <code>UIViewController</code> + <code>UITableViewStyleInsetGrouped</code>（使用 <code>UITableViewAutomaticDimension</code> 动态分组头高与 <code>viewDidLayoutSubviews</code> 动态 <code>tableHeaderView</code> 高度，避免标题重叠）：</p>
+<ul><li><strong>顶部资料与权益卡</strong>：头像/昵称编辑、蓝紫渐变权益卡（<code>ThingAudioBenefitsManager</code> v4.0 + HeyTuya 积分兜底）、4 列用量统计。</li><li><strong>设备与家庭分组</strong>：<code>设备列表</code>（<code>DeviceManagementViewController</code>）、<code>家庭管理</code>（<code>ThingFamilyProtocol gotoFamilyManagement</code>）、<code>添加设备 / 配网</code>（<code>ActivatorService</code> &amp; <code>CustomBLEPairingViewController</code>）。</li><li><strong>AI 与同步设置（5 个子页面）</strong>：<ul><li><code>MineBenefitsViewController.{h,m}</code>：权益卡片明细、消耗历史 V3.0、积分规则</li><li><code>MineCloudSyncViewController.{h,m}</code>：云同步开关（二次确认关闭）、仅 Wi-Fi 同步、手动同步、缓存大小与安全清理</li><li><code>MinePreferencesViewController.{h,m}</code>：3 个独立优化开关、个人热词 CRUD、行业偏好选择保存</li><li><code>MineCustomTemplatesViewController.{h,m}</code>：自定义/推荐模板列表、新建编辑与 AI 提示词润色（含次数徽标）</li><li><code>MinePermissionsViewController.{h,m}</code>：麦克风/蓝牙/本地网络权限状态与申请、AI 协议同意、设备能力快照与一键可用性预检</li></ul></li></ul>
+<hr>
+<h2 id="3-依赖与本地联调配置">3. 依赖与本地联调配置<a class="heading-anchor" href="#3-依赖与本地联调配置" aria-label="链接至此节">#</a></h2>
+<p><code>BizBundleDemo/Podfile</code> 当前采用<strong>公有预编译二进制源 + 单 Pod 本地源码联调</strong>方案：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>ruby</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-ruby">source &#x27;https://github.com/CocoaPods/Specs.git&#x27;
+source &#x27;https://github.com/tuya/tuya-pod-specs.git&#x27;
+
+pod &#x27;ThingSmartAIVoiceBizBundle&#x27;, &#x27;~&gt; 7.11.0&#x27; # 解析为 7.11.0.8
+pod &#x27;TUniAudioDetectManager&#x27;, :path =&gt; &#x27;../../../TuyaSmart/ModulesFlexible/TUNIAudioDetectManager&#x27; # 7.11.15</code></pre></div>
+<p>关键版本（来自 <code>Podfile.lock</code> 实测）：</p>
+<ul><li><code>ThingSmartAIVoiceBizBundle</code>：<code>7.11.0.8</code>（二进制包）</li><li><code>TUniAudioDetectManager</code>：<code>7.11.15</code>（本地 <code>:path</code>）</li><li><code>ThingAudioRecordInterface</code>：<code>1.14.2</code>（二进制包，未改动）</li><li><code>ThingAudioRecordModule</code>：<code>1.15.14</code>（二进制包，未改动）</li><li><code>ThingHealthWatchManager</code>：<code>1.3.14</code>（二进制包，无需私有仓权限，且因 <code>TUNIWatchManager</code> 硬依赖不可单独裁剪）</li><li><code>ThingSmartStreamChannelKit</code>：<code>2.6.4</code>、<code>ThingSmartStreamBizKit</code>：<code>2.4.0</code></li></ul>
+<hr>
+<h2 id="4-审核沉淀的关键安全与稳定性实践">4. 审核沉淀的关键安全与稳定性实践<a class="heading-anchor" href="#4-审核沉淀的关键安全与稳定性实践" aria-label="链接至此节">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>维度</th><th>实践说明</th></tr></thead><tbody><tr><td><strong>音频原件防误删</strong></td><td><code>ThingAudioShareManager</code> 与 <code>AINoteDetailViewController</code> 均严格校验路径位于 <code>NSTemporaryDirectory()</code>（含规范化与符号链接解析）且拒绝 <code>..</code> 路径穿越；绝不删除 <code>Documents/voiceRecord/</code> 原始录音</td></tr><tr><td><strong>定时器零循环引用</strong></td><td><code>AITranslateCallViewController</code> 与 <code>AITranslateSimultaneousViewController</code> 均采用 weak <code>NSTimer</code> block 形式，并在 <code>viewDidDisappear:</code> 处理 pop/dismiss 时的会话收尾</td></tr><tr><td><strong>TTS 防重复回调</strong></td><td><code>AITranslateService</code> 在已注册原生 delegate 时自动忽略旧版 <code>NSNotification</code>，防止同一句译文播报两次</td></tr><tr><td><strong>UITableView 复用卫生</strong></td><td><code>MinePreferencesViewController</code> 等列表复用 cell 时重置 <code>textAlignment</code>，避免居中按钮样式串行</td></tr></tbody></table></div>
+      </article>
+
+      <div class="prev-next">
+        <a class="pn-link" href="../02-guides/transcribe-summary-translate-flow.html"><span class="pn-label">← 上一篇</span><span class="pn-title">转写/总结/翻译流程</span></a>
+        <a class="pn-link next" href="../02-guides/ai-agent-ios-guide.html"><span class="pn-label">下一篇 →</span><span class="pn-title">AI 智能体接入指南</span></a>
+      </div>
+
+      <footer class="doc-footer">
+        <span>分类: 业务接入与调用流程指南</span>
+        <span>源码对照: <code>zh/02-guides/demo-architecture-guide.md</code> · <a href="./demo-architecture-guide.md">打开原稿</a> · <a href="../../en/02-guides/demo-architecture-guide.html">English</a></span>
+      </footer>
+    </main>
+    <nav class="toc" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li><a href="#1-整体-4-tab-导航结构">1. 整体 4-Tab 导航结构</a></li><li><a href="#2-各-tab-页面与文件清单">2. 各 Tab 页面与文件清单</a></li><li class="toc-h3"><a href="#21-共享主题viewscommon">2.1 共享主题（Views/Common/）</a></li><li class="toc-h3"><a href="#22-tab-1ai-noteviewsainote">2.2 Tab 1：AI Note（Views/AINote/）</a></li><li class="toc-h3"><a href="#23-tab-2ai-translateviewsaitranslate">2.3 Tab 2：AI Translate（Views/AITranslate/）</a></li><li class="toc-h3"><a href="#24-tab-3ai-心声viewsemotionchat">2.4 Tab 3：AI 心声（Views/EmotionChat/）</a></li><li class="toc-h3"><a href="#25-tab-4我的viewsmine">2.5 Tab 4：我的（Views/Mine/）</a></li><li><a href="#3-依赖与本地联调配置">3. 依赖与本地联调配置</a></li><li><a href="#4-审核沉淀的关键安全与稳定性实践">4. 审核沉淀的关键安全与稳定性实践</a></li></ul></nav>
+  </div>
+
+  <script src="../../assets/docs.js"></script>
+</body>
+</html>
