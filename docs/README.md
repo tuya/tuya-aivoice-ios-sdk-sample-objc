@@ -32,18 +32,3 @@ docs/
     ├── 02-guides/
     └── 03-platform-rules/
 ```
-
-## 旧路径迁移对照表
-
-| 原文件名 | 新路径（`zh/` 与 `en/` 镜像结构，含 `.md` / `.html`） |
-| --- | --- |
-| `涂鸦-iOS-SDK接口文档.md` / `.html` | `{zh,en}/01-sdk-reference/ios-native-sdk-api.{md,html}` |
-| `涂鸦云端接口文档.md` | `{zh,en}/01-sdk-reference/cloud-api-reference.{md,html}` |
-| `涂鸦-iOS-Native-SDK转写总结翻译流程.md` | `{zh,en}/02-guides/transcribe-summary-translate-flow.{md,html}` |
-| *(新增)* | `{zh,en}/02-guides/demo-architecture-guide.{md,html}` |
-| `AI智能体-iOS接入指南.md` | `{zh,en}/02-guides/ai-agent-ios-guide.{md,html}` |
-| `蓝牙设备激活流程.md` | `{zh,en}/02-guides/bt-device-activation-flow.{md,html}` |
-| `family_rules.md` | `{zh,en}/03-platform-rules/family-management.{md,html}` |
-| `device_rules.md` | `{zh,en}/03-platform-rules/device-control.{md,html}` |
-| `activator_rules.md` | `{zh,en}/03-platform-rules/device-provisioning.{md,html}` |
-| `miniapp_rules.md` | `{zh,en}/03-platform-rules/miniapp-sdk.{md,html}` |
