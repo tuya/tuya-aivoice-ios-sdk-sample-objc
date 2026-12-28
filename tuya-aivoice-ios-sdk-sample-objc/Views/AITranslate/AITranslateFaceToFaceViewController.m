@@ -175,6 +175,7 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
 @property (nonatomic, strong) UIImageView *setupBottomIcon;
 @property (nonatomic, strong) UILabel *setupBottomTitle;
 @property (nonatomic, strong) UILabel *setupBottomLangLabel;
+@property (nonatomic, strong) UIButton *deviceSwitchButton;
 @property (nonatomic, strong) UIButton *setupMicButton;
 @property (nonatomic, strong) UILabel *noDeviceHintLabel;
 @property (nonatomic, strong) UIButton *addDeviceButton;
@@ -261,38 +262,151 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
 
 #pragma mark - Helpers
 
-- (BOOL)hasCompatibleEarphone {
-    if (self.selectedDevice && self.selectedDevice.isOnline) {
-        id v = self.selectedDevice.configMetas[@"tyabim4spe"];
-        if ([v respondsToSelector:@selector(intValue)] && [v intValue] == 1) {
-            return YES;
-        }
+- (nullable NSDictionary *)jsonDictFromConfigMetaValue:(nullable id)rawValue {
+    if ([rawValue isKindOfClass:[NSDictionary class]]) {
+        return (NSDictionary *)rawValue;
     }
-    for (ThingSmartDeviceModel *d in self.devices) {
-        if (!d.isOnline) { continue; }
-        id v = d.configMetas[@"tyabim4spe"];
-        if ([v respondsToSelector:@selector(intValue)] && [v intValue] == 1) {
-            return YES;
-        }
+    NSData *data = nil;
+    if ([rawValue isKindOfClass:[NSString class]]) {
+        data = [(NSString *)rawValue dataUsingEncoding:NSUTF8StringEncoding];
+    } else if ([rawValue isKindOfClass:[NSData class]]) {
+        data = (NSData *)rawValue;
     }
-    return NO;
+    if (data.length == 0) {
+        return nil;
+    }
+    NSError *err = nil;
+    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
+    return (!err && [obj isKindOfClass:[NSDictionary class]]) ? (NSDictionary *)obj : nil;
 }
 
-- (nullable ThingSmartDeviceModel *)compatibleEarphoneDevice {
-    if (self.selectedDevice && self.selectedDevice.isOnline) {
-        id v = self.selectedDevice.configMetas[@"tyabim4spe"];
-        if ([v respondsToSelector:@selector(intValue)] && [v intValue] == 1) {
-            return self.selectedDevice;
+- (NSString *)productTypeForDevice:(nullable ThingSmartDeviceModel *)device {
+    if (!device) { return @"unKnown"; }
+    NSDictionary *dict = [self jsonDictFromConfigMetaValue:device.configMetas[@"tyabiw4jrd"]];
+    id rawType = dict[@"product_type"];
+    if (![rawType isKindOfClass:[NSString class]] || [(NSString *)rawType length] == 0) {
+        return @"unKnown";
+    }
+    NSString *type = (NSString *)rawType;
+    if ([type isEqualToString:@"os buds"] || [type isEqualToString:@"os_buds"]) {
+        return @"os_buds";
+    }
+    return type;
+}
+
+- (NSString *)productTypeDisplayNameForType:(NSString *)productType {
+    if ([productType isEqualToString:@"pro_version"]) { return @"专业版耳机"; }
+    if ([productType isEqualToString:@"entry_version"]) { return @"入门版耳机"; }
+    if ([productType isEqualToString:@"os_buds"]) { return @"OS 耳机"; }
+    return @"AI 耳机";
+}
+
+- (BOOL)isEarphoneCategoryDevice:(nullable ThingSmartDeviceModel *)device {
+    if (!device) { return NO; }
+    NSString *type = [self productTypeForDevice:device];
+    // Align with AITranslate mini-app FaceToFace: only entry_version / pro_version / os_buds (exclude card / glasses / phone).
+    BOOL isEarphoneType = ([type isEqualToString:@"entry_version"] ||
+                           [type isEqualToString:@"pro_version"] ||
+                           [type isEqualToString:@"os_buds"]);
+    if (!isEarphoneType) {
+        return NO;
+    }
+    id supportVal = device.configMetas[@"tyabim4spe"];
+    return [supportVal respondsToSelector:@selector(intValue)] && [supportVal intValue] == 1;
+}
+
+- (BOOL)isOpusCeltForDevice:(nullable ThingSmartDeviceModel *)device {
+    if (!device) { return NO; }
+    NSDictionary *dict = [self jsonDictFromConfigMetaValue:device.configMetas[@"tyabiw4r8f"]];
+    id format = dict[@"audio_code_format"];
+    return [format isKindOfClass:[NSString class]] && [(NSString *)format isEqualToString:@"opus_celt"];
+}
+
+- (BOOL)isEarphoneDeviceOnline:(nullable ThingSmartDeviceModel *)device {
+    if (!device) { return NO; }
+    NSString *type = [self productTypeForDevice:device];
+    // Align with AITranslate getOnlineStatus: entry_version checks SysBT bit (1 << 6).
+    if ([type isEqualToString:@"entry_version"]) {
+        return (device.onlineType & ThingSmartDeviceOnlineTypeSysBT) != 0;
+    }
+    return device.isOnline;
+}
+
+- (NSArray<ThingSmartDeviceModel *> *)compatibleEarphoneDevices {
+    NSMutableArray<ThingSmartDeviceModel *> *list = [NSMutableArray array];
+    for (ThingSmartDeviceModel *d in self.devices) {
+        if ([self isEarphoneCategoryDevice:d]) {
+            [list addObject:d];
         }
     }
-    for (ThingSmartDeviceModel *d in self.devices) {
-        if (!d.isOnline) { continue; }
-        id v = d.configMetas[@"tyabim4spe"];
-        if ([v respondsToSelector:@selector(intValue)] && [v intValue] == 1) {
+    // Sort online devices first (aligned with FaceToFace/index.tsx).
+    [list sortUsingComparator:^NSComparisonResult(ThingSmartDeviceModel *a, ThingSmartDeviceModel *b) {
+        BOOL aOnline = [self isEarphoneDeviceOnline:a];
+        BOOL bOnline = [self isEarphoneDeviceOnline:b];
+        if (aOnline != bOnline) {
+            return aOnline ? NSOrderedAscending : NSOrderedDescending;
+        }
+        return NSOrderedSame;
+    }];
+    return [list copy];
+}
+
+- (nullable ThingSmartDeviceModel *)findDeviceById:(nullable NSString *)devId inList:(NSArray<ThingSmartDeviceModel *> *)list {
+    if (devId.length == 0) { return nil; }
+    for (ThingSmartDeviceModel *d in list) {
+        if ([d.devId isEqualToString:devId]) {
             return d;
         }
     }
     return nil;
+}
+
+- (nullable ThingSmartDeviceModel *)resolvedEarphoneDevice {
+    NSArray<ThingSmartDeviceModel *> *earphones = [self compatibleEarphoneDevices];
+    if (earphones.count == 0) { return nil; }
+
+    ThingSmartDeviceModel *selected = [self findDeviceById:self.selectedDevice.devId inList:earphones];
+    if (selected) { return selected; }
+
+    NSString *cachedId = [[NSUserDefaults standardUserDefaults] stringForKey:@"ait_ftf_cached_dev_id"];
+    ThingSmartDeviceModel *cached = [self findDeviceById:cachedId inList:earphones];
+    if (cached) { return cached; }
+
+    ThingSmartDeviceModel *preferred = [self findDeviceById:self.preferredDevice.devId inList:earphones];
+    if (preferred) { return preferred; }
+
+    for (ThingSmartDeviceModel *d in earphones) {
+        if ([self isEarphoneDeviceOnline:d] && [[self productTypeForDevice:d] isEqualToString:@"pro_version"]) {
+            return d;
+        }
+    }
+    for (ThingSmartDeviceModel *d in earphones) {
+        if ([[self productTypeForDevice:d] isEqualToString:@"pro_version"]) {
+            return d;
+        }
+    }
+    return earphones.firstObject;
+}
+
+- (BOOL)isCurrentEarphonePro {
+    if (self.selectedMode == AITF2FModePhone) { return NO; }
+    ThingSmartDeviceModel *ear = [self resolvedEarphoneDevice];
+    return [[self productTypeForDevice:ear] isEqualToString:@"pro_version"];
+}
+
+- (BOOL)isEntryPhoneEarMode {
+    if (self.selectedMode != AITF2FModeEarphoneAndPhone) { return NO; }
+    ThingSmartDeviceModel *ear = [self resolvedEarphoneDevice];
+    NSString *type = [self productTypeForDevice:ear];
+    return [type isEqualToString:@"entry_version"] || [type isEqualToString:@"os_buds"];
+}
+
+- (BOOL)hasCompatibleEarphone {
+    return [self compatibleEarphoneDevices].count > 0;
+}
+
+- (nullable ThingSmartDeviceModel *)compatibleEarphoneDevice {
+    return [self resolvedEarphoneDevice];
 }
 
 - (NSString *)displayNameForLanguageCode:(NSString *)code {
@@ -305,7 +419,7 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
     if (self.selectedMode == AITF2FModePhone) {
         return AITranslatePhoneDeviceId;
     }
-    ThingSmartDeviceModel *ear = [self compatibleEarphoneDevice];
+    ThingSmartDeviceModel *ear = [self resolvedEarphoneDevice];
     return ear.devId.length > 0 ? ear.devId : AITranslatePhoneDeviceId;
 }
 
@@ -432,6 +546,22 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
     [self.setupContainer addSubview:topCard];
     [self.setupContainer addSubview:bottomCard];
 
+    // Selected earphone switcher button above mic button (shown in Earphone Share / Earphone-Phone modes)
+    self.deviceSwitchButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.deviceSwitchButton.tintColor = ink;
+    [self.deviceSwitchButton setTitleColor:ink forState:UIControlStateNormal];
+    self.deviceSwitchButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    self.deviceSwitchButton.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.deviceSwitchButton.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+    UIImageSymbolConfiguration *swapDevCfg = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightRegular];
+    [self.deviceSwitchButton setImage:[UIImage systemImageNamed:@"arrow.left.arrow.right.circle" withConfiguration:swapDevCfg] forState:UIControlStateNormal];
+    self.deviceSwitchButton.imageEdgeInsets = UIEdgeInsetsMake(0, 4, 0, -4);
+    self.deviceSwitchButton.contentEdgeInsets = UIEdgeInsetsMake(6, 12, 6, 12);
+    self.deviceSwitchButton.hidden = YES;
+    [self.deviceSwitchButton addTarget:self action:@selector(showEarphonePicker) forControlEvents:UIControlEventTouchUpInside];
+    self.deviceSwitchButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.setupContainer addSubview:self.deviceSwitchButton];
+
     // Bottom ready mic button
     self.setupMicButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.setupMicButton.backgroundColor = [UIColor colorWithRed:0xEB/255.0 green:0xF0/255.0 blue:0xF7/255.0 alpha:1.0];
@@ -515,6 +645,11 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
         [bottomCard.leadingAnchor constraintEqualToAnchor:self.setupContainer.leadingAnchor constant:20],
         [bottomCard.trailingAnchor constraintEqualToAnchor:self.setupContainer.trailingAnchor constant:-20],
         [bottomCard.heightAnchor constraintEqualToConstant:72],
+
+        [self.deviceSwitchButton.centerXAnchor constraintEqualToAnchor:self.setupContainer.centerXAnchor],
+        [self.deviceSwitchButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.setupContainer.leadingAnchor constant:24],
+        [self.deviceSwitchButton.trailingAnchor constraintLessThanOrEqualToAnchor:self.setupContainer.trailingAnchor constant:-24],
+        [self.deviceSwitchButton.bottomAnchor constraintEqualToAnchor:self.setupMicButton.topAnchor constant:-12],
 
         [self.setupMicButton.centerXAnchor constraintEqualToAnchor:self.setupContainer.centerXAnchor],
         [self.setupMicButton.bottomAnchor constraintEqualToAnchor:self.setupContainer.bottomAnchor constant:-28],
@@ -845,6 +980,7 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
     }];
     [[AITranslateService sharedInstance] fetchDevicesWithCompletion:^(NSArray<ThingSmartDeviceModel *> *devices) {
         weakSelf.devices = devices;
+        weakSelf.selectedDevice = [weakSelf resolvedEarphoneDevice];
         [weakSelf updateSetupUI];
     }];
 }
@@ -865,7 +1001,12 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
     self.setupBottomLangLabel.text = [self displayNameForLanguageCode:self.rightLanguage];
 
     BOOL needsEarphone = (self.selectedMode != AITF2FModePhone);
-    BOOL ready = !needsEarphone || [self hasCompatibleEarphone];
+    ThingSmartDeviceModel *earphone = needsEarphone ? [self resolvedEarphoneDevice] : nil;
+    if (needsEarphone) {
+        self.selectedDevice = earphone;
+    }
+    BOOL hasEarphone = !needsEarphone || (earphone != nil);
+    BOOL isOnline = !needsEarphone || [self isEarphoneDeviceOnline:earphone];
 
     if (self.selectedMode == AITF2FModePhone) {
         self.modeTitleLabel.text = @"手机模式";
@@ -890,9 +1031,18 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
         self.setupBottomTitle.text = @"耳机";
     }
 
-    self.setupMicButton.hidden = !ready;
-    self.noDeviceHintLabel.hidden = ready;
-    self.addDeviceButton.hidden = ready;
+    if (needsEarphone && earphone) {
+        NSString *name = earphone.name.length > 0 ? earphone.name : earphone.devId;
+        [self.deviceSwitchButton setTitle:name forState:UIControlStateNormal];
+        self.deviceSwitchButton.hidden = NO;
+    } else {
+        self.deviceSwitchButton.hidden = YES;
+    }
+
+    self.setupMicButton.hidden = !hasEarphone;
+    self.setupMicButton.alpha = isOnline ? 1.0 : 0.25;
+    self.noDeviceHintLabel.hidden = hasEarphone;
+    self.addDeviceButton.hidden = hasEarphone;
 }
 
 - (void)updateConversationUI {
@@ -903,9 +1053,19 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
     [self.convLeftLangBtn setTitle:[self displayNameForLanguageCode:self.leftLanguage] forState:UIControlStateNormal];
     [self.convRightLangBtn setTitle:[self displayNameForLanguageCode:self.rightLanguage] forState:UIControlStateNormal];
 
-    self.convAutoBtn.backgroundColor = self.autoRecognize
-        ? brandBlue
-        : [UIColor colorWithRed:0x6B/255.0 green:0x72/255.0 blue:0x80/255.0 alpha:1.0];
+    BOOL supportsAutoDetect = ![self isCurrentEarphonePro] && (self.selectedMode != AITF2FModeEarphoneAndPhone);
+    UIImageSymbolConfiguration *centerCfg = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightBold];
+    if (supportsAutoDetect) {
+        [self.convAutoBtn setImage:[UIImage systemImageNamed:@"sparkle" withConfiguration:centerCfg] forState:UIControlStateNormal];
+        self.convAutoBtn.backgroundColor = self.autoRecognize
+            ? brandBlue
+            : [UIColor colorWithRed:0x6B/255.0 green:0x72/255.0 blue:0x80/255.0 alpha:1.0];
+        self.convAutoBtn.tintColor = UIColor.whiteColor;
+    } else {
+        [self.convAutoBtn setImage:[UIImage systemImageNamed:@"arrow.left.arrow.right" withConfiguration:centerCfg] forState:UIControlStateNormal];
+        self.convAutoBtn.backgroundColor = softPill;
+        self.convAutoBtn.tintColor = [UIColor colorWithRed:0x37/255.0 green:0x41/255.0 blue:0x51/255.0 alpha:1.0];
+    }
 
     BOOL leftActive = (self.recordState == ThingAudioRecordStateOngoing && self.activeSpeaker == 0);
     BOOL rightActive = (self.recordState == ThingAudioRecordStateOngoing && self.activeSpeaker == 1);
@@ -928,17 +1088,46 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
 
 #pragma mark - Actions
 
+- (BOOL)hasActiveConversationTask {
+    return (self.recordState == ThingAudioRecordStateOngoing ||
+            self.recordState == ThingAudioRecordStatePaused ||
+            self.operationPending ||
+            self.activeDeviceId.length > 0 ||
+            self.bubbles.count > 0);
+}
+
 - (void)handleBackTapped {
+    if (self.inConversation && [self hasActiveConversationTask]) {
+        __weak typeof(self) weakSelf = self;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"结束对话翻译"
+                                                                       message:@"退出将结束当前对话翻译任务，是否确认退出？"
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"结束并退出" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+            (void)action;
+            [weakSelf finishAndExitConversation];
+        }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
     if (self.inConversation) {
-        [self stopAllSessions];
-        self.inConversation = NO;
-        self.endingSession = NO;
-        self.activeSpeaker = -1;
-        self.recordState = ThingAudioRecordStateUnknown;
-        [self updateConversationUI];
+        [self finishAndExitConversation];
         return;
     }
     [self.navigationController popViewControllerAnimated:YES];
+}
+
+- (void)finishAndExitConversation {
+    [self stopAllSessions];
+    self.activeSpeaker = -1;
+    self.operationPending = NO;
+    self.recordState = ThingAudioRecordStateFinish;
+    [self updateConversationUI];
+    if (self.navigationController && self.navigationController.viewControllers.count > 1) {
+        [self.navigationController popViewControllerAnimated:YES];
+    } else {
+        [self dismissViewControllerAnimated:YES completion:nil];
+    }
 }
 
 - (void)modeButtonTapped:(UIButton *)sender {
@@ -949,10 +1138,64 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
 
 - (void)enterConversationTapped {
     [AITranslateStyle triggerLightHaptic];
+    if (self.selectedMode != AITF2FModePhone) {
+        ThingSmartDeviceModel *ear = [self resolvedEarphoneDevice];
+        if (!ear) {
+            [AITranslateStyle showToastInView:self.view message:@"未检测到符合要求的耳机，请先添加"];
+            return;
+        }
+        if (![self isEarphoneDeviceOnline:ear]) {
+            [AITranslateStyle showToastInView:self.view message:@"设备离线，请先连接耳机"];
+            return;
+        }
+    }
     self.inConversation = YES;
     self.elapsedMs = 0;
     self.convTimerLabel.text = @"00:00:00";
     [self updateConversationUI];
+}
+
+- (void)showEarphonePicker {
+    [AITranslateStyle triggerLightHaptic];
+    NSArray<ThingSmartDeviceModel *> *earphones = [self compatibleEarphoneDevices];
+    if (earphones.count == 0) {
+        [self addDeviceTapped];
+        return;
+    }
+    ThingSmartDeviceModel *current = [self resolvedEarphoneDevice];
+    NSMutableArray<AINativeSelectionItem *> *items = [NSMutableArray arrayWithCapacity:earphones.count + 1];
+    __weak typeof(self) weakSelf = self;
+    for (ThingSmartDeviceModel *d in earphones) {
+        BOOL online = [self isEarphoneDeviceOnline:d];
+        NSString *type = [self productTypeForDevice:d];
+        NSString *typeText = [self productTypeDisplayNameForType:type];
+        NSString *subtitle = online ? [NSString stringWithFormat:@"在线 · %@", typeText]
+                                    : [NSString stringWithFormat:@"离线 · %@", typeText];
+        BOOL selected = [current.devId isEqualToString:d.devId];
+        AINativeSelectionItem *item = [AINativeSelectionItem itemWithTitle:(d.name.length > 0 ? d.name : d.devId)
+                                                                  subtitle:subtitle
+                                                                  iconName:@"airpodspro"
+                                                                  selected:selected
+                                                                   handler:^{
+            weakSelf.selectedDevice = d;
+            if (d.devId.length > 0) {
+                [[NSUserDefaults standardUserDefaults] setObject:d.devId forKey:@"ait_ftf_cached_dev_id"];
+            }
+            [weakSelf updateSetupUI];
+        }];
+        item.disabled = !online;
+        item.iconColor = online
+            ? [UIColor colorWithRed:0x2D/255.0 green:0x73/255.0 blue:0xF5/255.0 alpha:1.0]
+            : [UIColor colorWithRed:0x9C/255.0 green:0xA3/255.0 blue:0xAF/255.0 alpha:1.0];
+        [items addObject:item];
+    }
+    [items addObject:[AINativeSelectionItem accentActionWithTitle:@"+ 添加耳机设备" handler:^{
+        [weakSelf addDeviceTapped];
+    }]];
+    [AINativeSelectionPopup presentSheetFromViewController:self
+                                                     title:@"选择耳机设备"
+                                                  subtitle:@"仅显示支持对话翻译的耳机品类（已过滤录音卡等非耳机设备）"
+                                                     items:items];
 }
 
 - (void)addDeviceTapped {
@@ -976,6 +1219,17 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
 
 - (void)toggleAutoRecognize {
     [AITranslateStyle triggerLightHaptic];
+    BOOL supportsAutoDetect = ![self isCurrentEarphonePro] && (self.selectedMode != AITF2FModeEarphoneAndPhone);
+    if (!supportsAutoDetect) {
+        NSString *tmp = self.leftLanguage;
+        self.leftLanguage = self.rightLanguage;
+        self.rightLanguage = tmp;
+        [AITranslateService sharedInstance].f2fLeftLang = self.leftLanguage;
+        [AITranslateService sharedInstance].f2fRightLang = self.rightLanguage;
+        [self updateSetupUI];
+        [self updateConversationUI];
+        return;
+    }
     self.autoRecognize = !self.autoRecognize;
     [self updateConversationUI];
 }
@@ -1024,12 +1278,17 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
     if (self.operationPending) { return; }
     [AITranslateStyle triggerMediumHaptic];
 
+    BOOL isPro = [self isCurrentEarphonePro];
     if (self.recordState == ThingAudioRecordStateOngoing) {
-        if (self.activeSpeaker == speaker) {
+        if (isPro || self.activeSpeaker == speaker) {
             [self pauseThenStartSpeaker:-1];
         } else {
             [self pauseThenStartSpeaker:speaker];
         }
+        return;
+    }
+    if (isPro && self.recordState == ThingAudioRecordStatePaused && self.activeDeviceId.length > 0) {
+        [self resumeCurrentSpeaker];
         return;
     }
 
@@ -1040,6 +1299,27 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
             return;
         }
         [weakSelf startSpeaker:speaker];
+    }];
+}
+
+- (void)resumeCurrentSpeaker {
+    NSString *devId = self.activeDeviceId;
+    if (devId.length == 0) { return; }
+    self.operationPending = YES;
+    __weak typeof(self) weakSelf = self;
+    [[NativeAudioService sharedInstance] resumeRecordingWithDeviceId:devId success:^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || self.endingSession) { return; }
+        self.operationPending = NO;
+        self.recordState = ThingAudioRecordStateOngoing;
+        [self startTimer];
+        [self updateConversationUI];
+    } failure:^(NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        self.operationPending = NO;
+        [self updateConversationUI];
+        [AITranslateStyle showToastInView:self.view message:error.localizedDescription ?: @"恢复失败"];
     }];
 }
 
@@ -1070,7 +1350,28 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
 
 - (void)startSpeaker:(NSInteger)speaker {
     [self stopTTSPlayback];
-    NSString *devId = [self currentInputDeviceId];
+    BOOL isPhoneMode = (self.selectedMode == AITF2FModePhone);
+    ThingSmartDeviceModel *earphone = isPhoneMode ? nil : [self resolvedEarphoneDevice];
+    NSString *devId = isPhoneMode ? AITranslatePhoneDeviceId : (earphone.devId ?: @"");
+    if (!isPhoneMode && devId.length == 0) {
+        [AITranslateStyle showToastInView:self.view message:@"未检测到符合要求的耳机，请先添加"];
+        return;
+    }
+
+    NSString *devType = isPhoneMode ? @"phone" : [self productTypeForDevice:earphone];
+    BOOL isPro = [devType isEqualToString:@"pro_version"];
+    BOOL isEntryOrOs = [devType isEqualToString:@"entry_version"] || [devType isEqualToString:@"os_buds"];
+    BOOL isPhoneEar = (self.selectedMode == AITF2FModeEarphoneAndPhone && !isPhoneMode);
+    BOOL isEntryPhoneEar = isPhoneEar && isEntryOrOs;
+    BOOL isOpusCelt = isPhoneMode ? NO : [self isOpusCeltForDevice:earphone];
+
+    // Align with AITranslate Recording/index.tsx: entry phone-ear allows phone side (speaker 0) offline.
+    BOOL allowOfflinePhoneSide = isEntryPhoneEar && speaker == 0;
+    if (!isPhoneMode && ![self isEarphoneDeviceOnline:earphone] && !allowOfflinePhoneSide) {
+        [AITranslateStyle showToastInView:self.view message:@"设备离线，请先连接耳机"];
+        return;
+    }
+
     [self bindListenerToDeviceId:devId];
 
     self.operationPending = YES;
@@ -1080,37 +1381,76 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
     self.currentTurnKey = [NSString stringWithFormat:@"f2f-%ld-%ld", (long)self.turnSequence, (long)speaker];
     [self updateConversationUI];
 
-    BOOL usePhone = [devId isEqualToString:AITranslatePhoneDeviceId];
-    ThingAudioSource src = usePhone ? ThingSystemMic16KMono : ThingEarPhonePro16KMono;
+    // Align recordType / audioSourceList / ttsConfigList strictly with AITranslate Recording/index.tsx + utils/recording.ts.
+    ThingAudioRecordType recordType;
+    NSArray<NSNumber *> *audioSourceList;
+    if (isPhoneEar) {
+        recordType = ThingAudioRecordTypePhoneAndBluetoothBudsMode; // 6
+        if (isPro) {
+            audioSourceList = @[@(ThingSystemMic16KMono), @(ThingEarPhonePro16KMono)]; // [1, 20] -> ThingPhoneAndProBudsRecordTask
+        } else if (speaker == 0) {
+            audioSourceList = @[@(ThingSystemMic16KMono)]; // [1] phone side -> ThingPhoneAndEntryBudsRecordTask
+        } else {
+            audioSourceList = @[@(ThingSystemBlueTooth16KMono)]; // [0] earphone side -> ThingPhoneAndEntryBudsRecordTask
+        }
+    } else if (isPro) {
+        recordType = ThingAudioRecordTypeSimultaneousInterpretation; // 2 (RecordType.FaceToFacePro)
+        audioSourceList = @[@(ThingEarPhoneProDouble16KMono)]; // [23] (AudioSource.proFaceToface)
+    } else if (isEntryOrOs) {
+        recordType = ThingAudioRecordTypeFaceToFace; // 3
+        audioSourceList = @[@(ThingSystemBlueTooth16KMono)]; // [0] (AudioSource.entry)
+    } else {
+        recordType = ThingAudioRecordTypeFaceToFace; // 3
+        audioSourceList = @[@(ThingSystemMic16KMono)]; // [1] (AudioSource.phone)
+    }
+
     ThingAudioRecordConfig *config = [[ThingAudioRecordConfig alloc] init];
     config.saveDataWhenError = YES;
-    config.recordType = (self.selectedMode == AITF2FModeEarphoneAndPhone && !usePhone)
-        ? ThingAudioRecordTypePhoneAndBluetoothBudsMode
-        : ThingAudioRecordTypeFaceToFace;
+    config.recordType = recordType;
     config.businessType = ThingAudioBusinessTypeTranslate;
     config.controlTimeout = 5;
     config.dataTimeout = 10;
     config.transferType = ThingAudioRecordTransferTypeRealTime;
-    config.audioSource = src;
-    config.audioSourceList = @[@(src)];
+    config.audioSource = (ThingAudioSource)audioSourceList.lastObject.unsignedIntegerValue;
+    config.audioSourceList = audioSourceList;
     config.needAsr = YES;
     config.needTranslate = YES;
-    config.needAutoRecognize = self.autoRecognize;
+    config.needAutoRecognize = (isPro || isPhoneEar) ? NO : self.autoRecognize;
     config.needTTS = self.ttsEnabled;
     config.ttsPlaybackMode = @(self.ttsPlaybackMode);
-    config.originalLanguage = speaker == 0 ? self.leftLanguage : self.rightLanguage;
-    config.targetLanguage = speaker == 0 ? self.rightLanguage : self.leftLanguage;
-    config.f2fChannel = (int)speaker;
+    config.ttsEncode = isOpusCelt ? 1 : 0; // Matches Recording/index.tsx legacy top-level ttsEncode.
+    config.originalLanguage = isPro ? self.leftLanguage : (speaker == 0 ? self.leftLanguage : self.rightLanguage);
+    config.targetLanguage = isPro ? self.rightLanguage : (speaker == 0 ? self.rightLanguage : self.leftLanguage);
+    if (!isPro) {
+        config.f2fChannel = (int)speaker;
+    }
 
     if (config.needTTS) {
-        ThingAudioTTSOutput output = usePhone ? ThingAudioTTSOutput_SYSTEM_MIC : ThingAudioTTSOutput_DEVICE;
-        NSString *ttsDevId = (output == ThingAudioTTSOutput_DEVICE) ? devId : @"";
-        ThingAudioTTSConfig *ttsCfg = [[ThingAudioTTSConfig alloc] initTtsConfigWith:output
-                                                                              encode:ThingAudioTTSEncode_DEFAULT
-                                                                             channel:ThingAudioTTSOutputChannel_DEFAULT
-                                                                            deviceId:ttsDevId];
-        config.ttsConfig = ttsCfg;
-        config.ttsConfigList = @[ttsCfg];
+        ThingAudioTTSEncode ttsEnc = isOpusCelt
+            ? ThingAudioTTSEncode_OPUS_CELT
+            : (isPro ? ThingAudioTTSEncode_OPUS_SILK : ThingAudioTTSEncode_DEFAULT);
+        NSString *ttsDevId = (isEntryOrOs || isPhoneMode) ? @"" : devId;
+        NSMutableArray<ThingAudioTTSConfig *> *ttsConfigs = [NSMutableArray arrayWithCapacity:audioSourceList.count];
+        for (NSNumber *srcNum in audioSourceList) {
+            ThingAudioSource src = (ThingAudioSource)srcNum.unsignedIntegerValue;
+            ThingAudioTTSOutput output = ThingAudioTTSOutput_DEVICE;
+            if (src == ThingSystemMic16KMono) {
+                output = isPhoneEar
+                    ? (isPro ? ThingAudioTTSOutput_DEVICE : ThingAudioTTSOutput_SYSTEM_BLUETOOTH)
+                    : ThingAudioTTSOutput_SYSTEM_MIC;
+            } else if (src == ThingSystemBlueTooth16KMono) {
+                output = isPhoneEar ? ThingAudioTTSOutput_SYSTEM_MIC : ThingAudioTTSOutput_SYSTEM_BLUETOOTH;
+            } else if (src == ThingEarPhonePro16KMono) {
+                output = isPhoneEar ? ThingAudioTTSOutput_SYSTEM_MIC : ThingAudioTTSOutput_DEVICE;
+            }
+            ThingAudioTTSConfig *itemCfg = [[ThingAudioTTSConfig alloc] initTtsConfigWith:output
+                                                                                   encode:ttsEnc
+                                                                                  channel:ThingAudioTTSOutputChannel_DEFAULT
+                                                                                 deviceId:ttsDevId];
+            [ttsConfigs addObject:itemCfg];
+        }
+        config.ttsConfig = ttsConfigs.lastObject;
+        config.ttsConfigList = [ttsConfigs copy];
     }
     config.audio3AConfig = [ThingAudio3AConfig optimalConfigForSupportTTS:config.needTTS];
 
@@ -1135,11 +1475,20 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
 }
 
 - (void)stopAllSessions {
+    if (self.endingSession) { return; }
     self.endingSession = YES;
     [self stopTimer];
-    for (NSString *devId in self.boundDeviceIds) {
+    [self stopTTSPlayback];
+    [self.miniEqualizerView setAnimating:NO];
+
+    NSMutableSet<NSString *> *deviceIds = [NSMutableSet setWithSet:self.boundDeviceIds];
+    if (self.activeDeviceId.length > 0) {
+        [deviceIds addObject:self.activeDeviceId];
+    }
+    for (NSString *devId in deviceIds) {
         [[NativeAudioService sharedInstance] stopRecordingWithDeviceId:devId success:nil failure:nil];
     }
+    self.activeDeviceId = nil;
 }
 
 - (void)startTimer {

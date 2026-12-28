@@ -17,13 +17,624 @@
 #import "MineCustomTemplatesViewController.h"
 #import "MinePermissionsViewController.h"
 #import "MinePreferencesViewController.h"
+#import <CoreBluetooth/CoreBluetooth.h>
 #import <ThingAIVoiceDebugKit/ThingDiagnosticLogExporter.h>
 #import <ThingAIVoiceDebugKit/ThingPerfusionViewController.h>
 #import <ThingModuleManager/ThingModule.h>
 #import <ThingModuleServices/ThingFamilyProtocol.h>
 #import <ThingSmartBaseKit/ThingSmartUser.h>
+#import <ThingSmartDeviceCoreKit/ThingSmartBTService.h>
+#import <ThingSmartDeviceKit/ThingSmartDeviceKit.h>
+#import <ThingSmartNetworkKit/ThingSmartRequest.h>
 #import <TUniAudioDetectManager/ThingAudioBenefitsManager.h>
 #import <TUniAudioDetectManager/ThingAudioCloudSyncManager.h>
+
+static NSString * const kMineBTEntryDefaultPID = @"hztiq4li";
+
+#pragma mark - Bluetooth Entry Earphone Activation VC
+
+@interface MineBTEntryActivationViewController : UIViewController <UITextFieldDelegate>
+
+@property (nonatomic, assign) long long homeId;
+@property (nonatomic, copy) NSArray<ThingSmartBTModel *> *connectedDevices;
+@property (nonatomic, strong, nullable) ThingSmartBTModel *selectedDevice;
+@property (nonatomic, assign) BOOL userEditedPID;
+@property (nonatomic, assign) BOOL activating;
+
+@property (nonatomic, strong) UIScrollView *scrollView;
+@property (nonatomic, strong) UIImageView *heroIconView;
+@property (nonatomic, strong) UILabel *heroTitleLabel;
+@property (nonatomic, strong) UILabel *heroSubtitleLabel;
+@property (nonatomic, strong) UIControl *devicePickerRow;
+@property (nonatomic, strong) UILabel *deviceNameLabel;
+@property (nonatomic, strong) UILabel *deviceMacLabel;
+@property (nonatomic, strong) UIImageView *deviceChevronView;
+@property (nonatomic, strong) UIButton *rescanButton;
+
+@property (nonatomic, strong) UILabel *homeValueLabel;
+@property (nonatomic, strong) UITextField *pidTextField;
+@property (nonatomic, strong) UILabel *pidHintLabel;
+
+@property (nonatomic, strong) UIButton *activateButton;
+@property (nonatomic, strong) UIActivityIndicatorView *loadingIndicator;
+
+@end
+
+@implementation MineBTEntryActivationViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"蓝牙耳机激活（入门版）";
+    self.view.backgroundColor = [AINativeTheme pageBackgroundColor];
+    self.connectedDevices = @[];
+
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"刷新"
+                                                                              style:UIBarButtonItemStylePlain
+                                                                             target:self
+                                                                             action:@selector(refreshAll)];
+    [self setupUI];
+
+    UITapGestureRecognizer *dismissTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissKeyboard)];
+    dismissTap.cancelsTouchesInView = NO;
+    [self.view addGestureRecognizer:dismissTap];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleAppWillEnterForeground)
+                                                 name:UIApplicationWillEnterForegroundNotification
+                                               object:nil];
+
+    [self resolveHomeId];
+    [self fetchActivatablePID];
+    [self scanConnectedBluetoothDevices];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [AINativeTheme applyNavigationBarAppearance:self.navigationController.navigationBar];
+    [self.navigationController setNavigationBarHidden:NO animated:animated];
+    [self scanConnectedBluetoothDevices];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)handleAppWillEnterForeground {
+    [self scanConnectedBluetoothDevices];
+}
+
+- (void)dismissKeyboard {
+    [self.view endEditing:YES];
+}
+
+#pragma mark - UI
+
+- (void)setupUI {
+    self.scrollView = [[UIScrollView alloc] init];
+    self.scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.scrollView.alwaysBounceVertical = YES;
+    self.scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    [self.view addSubview:self.scrollView];
+
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = AINativeSpacingLG;
+    [self.scrollView addSubview:stack];
+
+    // 1. Connected BT Earphone Card
+    UIView *deviceCard = [[UIView alloc] init];
+    [AINativeTheme styleCardView:deviceCard cornerRadius:AINativeRadiusLG elevated:NO];
+    [stack addArrangedSubview:deviceCard];
+
+    UIView *iconBadge = [[UIView alloc] init];
+    iconBadge.translatesAutoresizingMaskIntoConstraints = NO;
+    iconBadge.backgroundColor = [AINativeTheme primaryTintColor];
+    iconBadge.layer.cornerRadius = 32;
+    [deviceCard addSubview:iconBadge];
+
+    UIImageSymbolConfiguration *heroCfg = [UIImageSymbolConfiguration configurationWithPointSize:28 weight:UIFontWeightMedium];
+    self.heroIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"airpodspro" withConfiguration:heroCfg]];
+    self.heroIconView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.heroIconView.tintColor = [AINativeTheme primaryColor];
+    self.heroIconView.contentMode = UIViewContentModeScaleAspectFit;
+    [iconBadge addSubview:self.heroIconView];
+
+    self.heroTitleLabel = [[UILabel alloc] init];
+    self.heroTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.heroTitleLabel.font = [AINativeTheme sectionTitleFont];
+    self.heroTitleLabel.textColor = [AINativeTheme textPrimaryColor];
+    self.heroTitleLabel.textAlignment = NSTextAlignmentCenter;
+    self.heroTitleLabel.numberOfLines = 0;
+    [deviceCard addSubview:self.heroTitleLabel];
+
+    self.heroSubtitleLabel = [[UILabel alloc] init];
+    self.heroSubtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.heroSubtitleLabel.font = [AINativeTheme calloutFont];
+    self.heroSubtitleLabel.textColor = [AINativeTheme textSecondaryColor];
+    self.heroSubtitleLabel.textAlignment = NSTextAlignmentCenter;
+    self.heroSubtitleLabel.numberOfLines = 0;
+    [deviceCard addSubview:self.heroSubtitleLabel];
+
+    self.devicePickerRow = [[UIControl alloc] init];
+    self.devicePickerRow.translatesAutoresizingMaskIntoConstraints = NO;
+    self.devicePickerRow.backgroundColor = [AINativeTheme subtleSurfaceColor];
+    self.devicePickerRow.layer.cornerRadius = AINativeRadiusMD;
+    [self.devicePickerRow addTarget:self action:@selector(openBTDevicePicker) forControlEvents:UIControlEventTouchUpInside];
+    [deviceCard addSubview:self.devicePickerRow];
+
+    self.deviceNameLabel = [[UILabel alloc] init];
+    self.deviceNameLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.deviceNameLabel.font = [AINativeTheme cardTitleFont];
+    self.deviceNameLabel.textColor = [AINativeTheme textPrimaryColor];
+    self.deviceNameLabel.userInteractionEnabled = NO;
+    [self.devicePickerRow addSubview:self.deviceNameLabel];
+
+    self.deviceMacLabel = [[UILabel alloc] init];
+    self.deviceMacLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.deviceMacLabel.font = [AINativeTheme captionFont];
+    self.deviceMacLabel.textColor = [AINativeTheme textSecondaryColor];
+    self.deviceMacLabel.userInteractionEnabled = NO;
+    [self.devicePickerRow addSubview:self.deviceMacLabel];
+
+    self.deviceChevronView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.up.chevron.down"]];
+    self.deviceChevronView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.deviceChevronView.tintColor = [AINativeTheme arrowColor];
+    self.deviceChevronView.contentMode = UIViewContentModeScaleAspectFit;
+    self.deviceChevronView.userInteractionEnabled = NO;
+    [self.devicePickerRow addSubview:self.deviceChevronView];
+
+    self.rescanButton = [AINativeTheme pillButtonWithTitle:@"重新检测已连接蓝牙"
+                                                  iconName:@"arrow.clockwise"
+                                                     style:AINativeButtonStyleTint
+                                                    height:38];
+    self.rescanButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.rescanButton addTarget:self action:@selector(scanConnectedBluetoothDevices) forControlEvents:UIControlEventTouchUpInside];
+    [deviceCard addSubview:self.rescanButton];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [iconBadge.topAnchor constraintEqualToAnchor:deviceCard.topAnchor constant:24],
+        [iconBadge.centerXAnchor constraintEqualToAnchor:deviceCard.centerXAnchor],
+        [iconBadge.widthAnchor constraintEqualToConstant:64],
+        [iconBadge.heightAnchor constraintEqualToConstant:64],
+
+        [self.heroIconView.centerXAnchor constraintEqualToAnchor:iconBadge.centerXAnchor],
+        [self.heroIconView.centerYAnchor constraintEqualToAnchor:iconBadge.centerYAnchor],
+        [self.heroIconView.widthAnchor constraintEqualToConstant:34],
+        [self.heroIconView.heightAnchor constraintEqualToConstant:34],
+
+        [self.heroTitleLabel.topAnchor constraintEqualToAnchor:iconBadge.bottomAnchor constant:14],
+        [self.heroTitleLabel.leadingAnchor constraintEqualToAnchor:deviceCard.leadingAnchor constant:20],
+        [self.heroTitleLabel.trailingAnchor constraintEqualToAnchor:deviceCard.trailingAnchor constant:-20],
+
+        [self.heroSubtitleLabel.topAnchor constraintEqualToAnchor:self.heroTitleLabel.bottomAnchor constant:6],
+        [self.heroSubtitleLabel.leadingAnchor constraintEqualToAnchor:deviceCard.leadingAnchor constant:20],
+        [self.heroSubtitleLabel.trailingAnchor constraintEqualToAnchor:deviceCard.trailingAnchor constant:-20],
+
+        [self.devicePickerRow.topAnchor constraintEqualToAnchor:self.heroSubtitleLabel.bottomAnchor constant:16],
+        [self.devicePickerRow.leadingAnchor constraintEqualToAnchor:deviceCard.leadingAnchor constant:16],
+        [self.devicePickerRow.trailingAnchor constraintEqualToAnchor:deviceCard.trailingAnchor constant:-16],
+        [self.devicePickerRow.heightAnchor constraintGreaterThanOrEqualToConstant:60],
+
+        [self.deviceNameLabel.topAnchor constraintEqualToAnchor:self.devicePickerRow.topAnchor constant:10],
+        [self.deviceNameLabel.leadingAnchor constraintEqualToAnchor:self.devicePickerRow.leadingAnchor constant:14],
+        [self.deviceNameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.deviceChevronView.leadingAnchor constant:-8],
+
+        [self.deviceMacLabel.topAnchor constraintEqualToAnchor:self.deviceNameLabel.bottomAnchor constant:3],
+        [self.deviceMacLabel.leadingAnchor constraintEqualToAnchor:self.deviceNameLabel.leadingAnchor],
+        [self.deviceMacLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.deviceChevronView.leadingAnchor constant:-8],
+        [self.deviceMacLabel.bottomAnchor constraintEqualToAnchor:self.devicePickerRow.bottomAnchor constant:-10],
+
+        [self.deviceChevronView.trailingAnchor constraintEqualToAnchor:self.devicePickerRow.trailingAnchor constant:-14],
+        [self.deviceChevronView.centerYAnchor constraintEqualToAnchor:self.devicePickerRow.centerYAnchor],
+        [self.deviceChevronView.widthAnchor constraintEqualToConstant:14],
+        [self.deviceChevronView.heightAnchor constraintEqualToConstant:18],
+
+        [self.rescanButton.topAnchor constraintEqualToAnchor:self.devicePickerRow.bottomAnchor constant:12],
+        [self.rescanButton.centerXAnchor constraintEqualToAnchor:deviceCard.centerXAnchor],
+        [self.rescanButton.heightAnchor constraintEqualToConstant:38],
+        [self.rescanButton.bottomAnchor constraintEqualToAnchor:deviceCard.bottomAnchor constant:-20],
+    ]];
+
+    // 2. Activation Params Card (Home ID + Product PID)
+    UIView *configCard = [[UIView alloc] init];
+    [AINativeTheme styleCardView:configCard cornerRadius:AINativeRadiusLG elevated:NO];
+    [stack addArrangedSubview:configCard];
+
+    UILabel *configSectionTitle = [[UILabel alloc] init];
+    configSectionTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    configSectionTitle.text = @"激活参数";
+    configSectionTitle.font = [AINativeTheme cardTitleFont];
+    configSectionTitle.textColor = [AINativeTheme textPrimaryColor];
+    [configCard addSubview:configSectionTitle];
+
+    UILabel *homeKeyLabel = [[UILabel alloc] init];
+    homeKeyLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    homeKeyLabel.text = @"绑定家庭";
+    homeKeyLabel.font = [AINativeTheme bodyFont];
+    homeKeyLabel.textColor = [AINativeTheme textSecondaryColor];
+    [configCard addSubview:homeKeyLabel];
+
+    self.homeValueLabel = [[UILabel alloc] init];
+    self.homeValueLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.homeValueLabel.text = @"正在获取…";
+    self.homeValueLabel.font = [AINativeTheme bodyMediumFont];
+    self.homeValueLabel.textColor = [AINativeTheme textPrimaryColor];
+    self.homeValueLabel.textAlignment = NSTextAlignmentRight;
+    [configCard addSubview:self.homeValueLabel];
+
+    UIView *sep = [[UIView alloc] init];
+    sep.translatesAutoresizingMaskIntoConstraints = NO;
+    sep.backgroundColor = [AINativeTheme hairlineColor];
+    [configCard addSubview:sep];
+
+    UILabel *pidTitleLabel = [[UILabel alloc] init];
+    pidTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    pidTitleLabel.text = @"产品 PID（productKey）";
+    pidTitleLabel.font = [AINativeTheme bodyMediumFont];
+    pidTitleLabel.textColor = [AINativeTheme textPrimaryColor];
+    [configCard addSubview:pidTitleLabel];
+
+    self.pidTextField = [[UITextField alloc] init];
+    self.pidTextField.translatesAutoresizingMaskIntoConstraints = NO;
+    self.pidTextField.text = kMineBTEntryDefaultPID;
+    self.pidTextField.placeholder = [NSString stringWithFormat:@"请输入入门版产品 PID（默认 %@）", kMineBTEntryDefaultPID];
+    self.pidTextField.font = [AINativeTheme bodyFont];
+    self.pidTextField.textColor = [AINativeTheme textPrimaryColor];
+    self.pidTextField.backgroundColor = [AINativeTheme subtleSurfaceColor];
+    self.pidTextField.layer.cornerRadius = AINativeRadiusSM;
+    self.pidTextField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    self.pidTextField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    self.pidTextField.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.pidTextField.returnKeyType = UIReturnKeyDone;
+    self.pidTextField.delegate = self;
+    self.pidTextField.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 12, 1)];
+    self.pidTextField.leftViewMode = UITextFieldViewModeAlways;
+    [self.pidTextField addTarget:self action:@selector(pidTextDidChange) forControlEvents:UIControlEventEditingChanged];
+    [configCard addSubview:self.pidTextField];
+
+    self.pidHintLabel = [[UILabel alloc] init];
+    self.pidHintLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.pidHintLabel.text = @"正在请求云端可激活 PID…";
+    self.pidHintLabel.font = [AINativeTheme captionFont];
+    self.pidHintLabel.textColor = [AINativeTheme textTertiaryColor];
+    self.pidHintLabel.numberOfLines = 0;
+    [configCard addSubview:self.pidHintLabel];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [configSectionTitle.topAnchor constraintEqualToAnchor:configCard.topAnchor constant:16],
+        [configSectionTitle.leadingAnchor constraintEqualToAnchor:configCard.leadingAnchor constant:16],
+        [configSectionTitle.trailingAnchor constraintEqualToAnchor:configCard.trailingAnchor constant:-16],
+
+        [homeKeyLabel.topAnchor constraintEqualToAnchor:configSectionTitle.bottomAnchor constant:14],
+        [homeKeyLabel.leadingAnchor constraintEqualToAnchor:configCard.leadingAnchor constant:16],
+
+        [self.homeValueLabel.centerYAnchor constraintEqualToAnchor:homeKeyLabel.centerYAnchor],
+        [self.homeValueLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:homeKeyLabel.trailingAnchor constant:12],
+        [self.homeValueLabel.trailingAnchor constraintEqualToAnchor:configCard.trailingAnchor constant:-16],
+
+        [sep.topAnchor constraintEqualToAnchor:homeKeyLabel.bottomAnchor constant:14],
+        [sep.leadingAnchor constraintEqualToAnchor:configCard.leadingAnchor constant:16],
+        [sep.trailingAnchor constraintEqualToAnchor:configCard.trailingAnchor constant:-16],
+        [sep.heightAnchor constraintEqualToConstant:0.5],
+
+        [pidTitleLabel.topAnchor constraintEqualToAnchor:sep.bottomAnchor constant:14],
+        [pidTitleLabel.leadingAnchor constraintEqualToAnchor:configCard.leadingAnchor constant:16],
+        [pidTitleLabel.trailingAnchor constraintEqualToAnchor:configCard.trailingAnchor constant:-16],
+
+        [self.pidTextField.topAnchor constraintEqualToAnchor:pidTitleLabel.bottomAnchor constant:8],
+        [self.pidTextField.leadingAnchor constraintEqualToAnchor:configCard.leadingAnchor constant:16],
+        [self.pidTextField.trailingAnchor constraintEqualToAnchor:configCard.trailingAnchor constant:-16],
+        [self.pidTextField.heightAnchor constraintEqualToConstant:44],
+
+        [self.pidHintLabel.topAnchor constraintEqualToAnchor:self.pidTextField.bottomAnchor constant:8],
+        [self.pidHintLabel.leadingAnchor constraintEqualToAnchor:configCard.leadingAnchor constant:16],
+        [self.pidHintLabel.trailingAnchor constraintEqualToAnchor:configCard.trailingAnchor constant:-16],
+        [self.pidHintLabel.bottomAnchor constraintEqualToAnchor:configCard.bottomAnchor constant:-16],
+    ]];
+
+    // 3. Activate CTA Button
+    self.activateButton = [AINativeTheme pillButtonWithTitle:@"激活为入门版 AI 耳机"
+                                                    iconName:@"checkmark.seal.fill"
+                                                       style:AINativeButtonStylePrimary
+                                                      height:50];
+    self.activateButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.activateButton addTarget:self action:@selector(activateTapped) forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:self.activateButton];
+
+    self.loadingIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.loadingIndicator.translatesAutoresizingMaskIntoConstraints = NO;
+    self.loadingIndicator.color = UIColor.whiteColor;
+    self.loadingIndicator.hidesWhenStopped = YES;
+    [self.activateButton addSubview:self.loadingIndicator];
+
+    UILabel *footnote = [[UILabel alloc] init];
+    footnote.text = @"说明：该流程通过 ThingSmartBTService 将手机当前已连接的普通蓝牙耳机激活为入门版（entry_version）AI 耳机，激活后即可在设备列表与对话翻译中使用。";
+    footnote.font = [AINativeTheme captionFont];
+    footnote.textColor = [AINativeTheme textTertiaryColor];
+    footnote.numberOfLines = 0;
+    [stack addArrangedSubview:footnote];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [self.scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+
+        [stack.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:16],
+        [stack.leadingAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.trailingAnchor constant:-16],
+        [stack.bottomAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.bottomAnchor constant:-28],
+
+        [self.activateButton.heightAnchor constraintEqualToConstant:50],
+        [self.loadingIndicator.trailingAnchor constraintEqualToAnchor:self.activateButton.trailingAnchor constant:-18],
+        [self.loadingIndicator.centerYAnchor constraintEqualToAnchor:self.activateButton.centerYAnchor],
+    ]];
+}
+
+#pragma mark - Data
+
+- (void)refreshAll {
+    [self resolveHomeId];
+    [self scanConnectedBluetoothDevices];
+    if (!self.userEditedPID) {
+        [self fetchActivatablePID];
+    }
+}
+
+- (void)resolveHomeId {
+    __weak typeof(self) weakSelf = self;
+    [[DeviceService sharedInstance] resolveCurrentHomeIdWithCompletion:^(long long homeId, NSError * _Nullable error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) { return; }
+            self.homeId = homeId;
+            if (homeId > 0) {
+                self.homeValueLabel.text = [NSString stringWithFormat:@"Home #%lld", homeId];
+                self.homeValueLabel.textColor = [AINativeTheme textPrimaryColor];
+            } else {
+                self.homeValueLabel.text = error.localizedDescription ?: @"未选择家庭";
+                self.homeValueLabel.textColor = [AINativeTheme dangerColor];
+            }
+            [self updateUIState];
+        });
+    }];
+}
+
+- (void)fetchActivatablePID {
+    self.pidHintLabel.text = @"正在请求云端可激活 PID…";
+    __weak typeof(self) weakSelf = self;
+    ThingSmartRequest *request = [ThingSmartRequest new];
+    [request requestWithApiName:@"m.thing.product.activatable.get"
+                       postData:@{}
+                        version:@"1.0"
+                        success:^(id result) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) { return; }
+            NSString *cloudPID = nil;
+            if ([result isKindOfClass:[NSString class]]) {
+                cloudPID = [(NSString *)result stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            } else if ([result isKindOfClass:[NSDictionary class]]) {
+                NSDictionary *dict = (NSDictionary *)result;
+                id raw = dict[@"id"] ?: dict[@"productKey"] ?: dict[@"pid"];
+                if ([raw isKindOfClass:[NSString class]]) {
+                    cloudPID = [(NSString *)raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                }
+            }
+            if (cloudPID.length > 0) {
+                if (!self.userEditedPID) {
+                    self.pidTextField.text = cloudPID;
+                }
+                self.pidHintLabel.text = [NSString stringWithFormat:@"已自动获取云端可激活 PID：%@（支持手动修改）", cloudPID];
+            } else {
+                if (!self.userEditedPID || [self.pidTextField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length == 0) {
+                    self.pidTextField.text = kMineBTEntryDefaultPID;
+                }
+                self.pidHintLabel.text = [NSString stringWithFormat:@"云端未返回可激活 PID，已默认填充 %@（支持手动修改）", kMineBTEntryDefaultPID];
+            }
+            [self updateUIState];
+        });
+    } failure:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) { return; }
+            if (!self.userEditedPID || [self.pidTextField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length == 0) {
+                self.pidTextField.text = kMineBTEntryDefaultPID;
+            }
+            self.pidHintLabel.text = [NSString stringWithFormat:@"未获取到云端 PID（%@），已默认填充 %@（支持手动修改）",
+                                      error.localizedDescription ?: @"请求失败", kMineBTEntryDefaultPID];
+            [self updateUIState];
+        });
+    }];
+}
+
+- (void)scanConnectedBluetoothDevices {
+    NSArray<ThingSmartBTModel *> *list = [[ThingSmartBTService shareInstance] getConnectedBluetoothDevices] ?: @[];
+    self.connectedDevices = list;
+
+    ThingSmartBTModel *matched = nil;
+    if (self.selectedDevice) {
+        for (ThingSmartBTModel *item in list) {
+            if ((self.selectedDevice.mac.length > 0 && [item.mac isEqualToString:self.selectedDevice.mac]) ||
+                (self.selectedDevice.name.length > 0 && [item.name isEqualToString:self.selectedDevice.name])) {
+                matched = item;
+                break;
+            }
+        }
+    }
+    self.selectedDevice = matched ?: list.firstObject;
+    [self updateUIState];
+}
+
+- (void)updateUIState {
+    BOOL btDenied = NO;
+    if (@available(iOS 13.1, *)) {
+        btDenied = (CBCentralManager.authorization == CBManagerAuthorizationDenied);
+    }
+
+    if (self.selectedDevice) {
+        self.heroIconView.tintColor = [AINativeTheme primaryColor];
+        self.heroTitleLabel.text = self.connectedDevices.count > 1
+            ? [NSString stringWithFormat:@"已检测到 %lu 台已连接蓝牙设备", (unsigned long)self.connectedDevices.count]
+            : @"已检测到已连接的蓝牙耳机";
+        self.heroSubtitleLabel.text = @"确认下方设备与产品 PID 后，点击激活即可绑定为入门版 AI 耳机";
+        self.devicePickerRow.hidden = NO;
+        self.deviceNameLabel.text = self.selectedDevice.name.length > 0 ? self.selectedDevice.name : @"未命名蓝牙设备";
+        NSMutableArray<NSString *> *metaParts = [NSMutableArray array];
+        if (self.selectedDevice.mac.length > 0) {
+            [metaParts addObject:[NSString stringWithFormat:@"MAC: %@", self.selectedDevice.mac]];
+        }
+        if (self.selectedDevice.type.length > 0) {
+            [metaParts addObject:[NSString stringWithFormat:@"类型: %@", self.selectedDevice.type]];
+        }
+        self.deviceMacLabel.text = metaParts.count > 0 ? [metaParts componentsJoinedByString:@" · "] : @"系统已连接经典蓝牙设备";
+        self.deviceChevronView.hidden = (self.connectedDevices.count <= 1);
+    } else {
+        self.heroIconView.tintColor = [AINativeTheme textTertiaryColor];
+        self.heroTitleLabel.text = btDenied ? @"未开启蓝牙权限" : @"未检测到已连接的蓝牙耳机";
+        self.heroSubtitleLabel.text = btDenied
+            ? @"请先在 iOS 系统「设置」中为本应用开启蓝牙权限，并连接您的蓝牙耳机"
+            : @"请先前往 iOS 系统「设置 → 蓝牙」连接普通蓝牙耳机，返回本页后点击重新检测";
+        self.devicePickerRow.hidden = YES;
+    }
+
+    NSString *pid = [self.pidTextField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    BOOL canActivate = (!self.activating && self.selectedDevice != nil && self.homeId > 0 && pid.length > 0);
+    self.activateButton.enabled = canActivate;
+    self.activateButton.alpha = canActivate ? 1.0 : 0.45;
+    if (self.activating) {
+        [self.loadingIndicator startAnimating];
+        [self.activateButton setTitle:@"正在激活…" forState:UIControlStateNormal];
+    } else {
+        [self.loadingIndicator stopAnimating];
+        [self.activateButton setTitle:@"激活为入门版 AI 耳机" forState:UIControlStateNormal];
+    }
+}
+
+#pragma mark - Actions
+
+- (void)pidTextDidChange {
+    self.userEditedPID = YES;
+    [self updateUIState];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [textField resignFirstResponder];
+    return YES;
+}
+
+- (void)openBTDevicePicker {
+    [self dismissKeyboard];
+    if (self.connectedDevices.count <= 1) { return; }
+    NSMutableArray<AINativeSelectionItem *> *items = [NSMutableArray arrayWithCapacity:self.connectedDevices.count];
+    __weak typeof(self) weakSelf = self;
+    for (ThingSmartBTModel *bt in self.connectedDevices) {
+        BOOL selected = (self.selectedDevice == bt) ||
+            (self.selectedDevice.mac.length > 0 && [self.selectedDevice.mac isEqualToString:bt.mac]);
+        NSString *sub = bt.mac.length > 0 ? [NSString stringWithFormat:@"MAC: %@", bt.mac] : bt.type;
+        AINativeSelectionItem *item = [AINativeSelectionItem itemWithTitle:(bt.name.length > 0 ? bt.name : @"未命名蓝牙设备")
+                                                                  subtitle:sub
+                                                                  iconName:@"airpodspro"
+                                                                  selected:selected
+                                                                   handler:^{
+            weakSelf.selectedDevice = bt;
+            [weakSelf updateUIState];
+        }];
+        item.iconColor = [AINativeTheme primaryColor];
+        [items addObject:item];
+    }
+    [AINativeSelectionPopup presentSheetFromViewController:self
+                                                     title:@"选择已连接的蓝牙设备"
+                                                  subtitle:@"请选择要激活为入门版 AI 耳机的蓝牙设备"
+                                                     items:items];
+}
+
+- (void)activateTapped {
+    [self dismissKeyboard];
+    if (self.activating) { return; }
+    if (!self.selectedDevice) {
+        [self showAlert:@"无法激活" message:@"请先在系统蓝牙中连接耳机后再刷新重试。"];
+        return;
+    }
+    if (self.homeId <= 0) {
+        [self showAlert:@"请先选择家庭" message:@"当前未获取到有效家庭 ID，请先在「我的 → 家庭管理」中创建或选择家庭。"];
+        return;
+    }
+    NSString *pid = [self.pidTextField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (pid.length == 0) {
+        pid = kMineBTEntryDefaultPID;
+        self.pidTextField.text = pid;
+    }
+
+    ThingSmartBTModel *btModel = self.selectedDevice;
+    ThingSmartBTActiveWithoutUUIDParam *params = [[ThingSmartBTActiveWithoutUUIDParam alloc] init];
+    params.productKey = pid;
+    params.btName = btModel.name ?: @"";
+    params.homeId = self.homeId;
+    params.mac = btModel.mac ?: @"";
+
+    self.activating = YES;
+    [self updateUIState];
+
+    __weak typeof(self) weakSelf = self;
+    [[ThingSmartBTService shareInstance] activeBTDeviceWithoutUUIDParams:params
+                                                                 success:^(ThingSmartDeviceModel * _Nonnull deviceModel) {
+        NSLog(@"[BTEntryActivation] Activated device devId=%@ name=%@ pid=%@", deviceModel.devId, deviceModel.name, pid);
+        if (btModel.name.length > 0 && deviceModel.devId.length > 0) {
+            [[ThingSmartBTService shareInstance] updateBTName:btModel.name
+                                                        devId:deviceModel.devId
+                                                      success:^{
+                NSLog(@"[BTEntryActivation] updateBTName success for %@", deviceModel.devId);
+            } failure:^(NSError *error) {
+                NSLog(@"[BTEntryActivation] updateBTName failed (non-fatal): %@", error);
+            }];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) { return; }
+            self.activating = NO;
+            [self updateUIState];
+            NSString *msg = [NSString stringWithFormat:@"设备名称：%@\ndevId：%@\nPID：%@",
+                             btModel.name.length > 0 ? btModel.name : (deviceModel.name ?: @"-"),
+                             deviceModel.devId ?: @"-",
+                             pid];
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"激活成功"
+                                                                           message:msg
+                                                                    preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"查看设备列表" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+                (void)action;
+                DeviceManagementViewController *vc = [[DeviceManagementViewController alloc] init];
+                vc.hidesBottomBarWhenPushed = YES;
+                [self.navigationController pushViewController:vc animated:YES];
+            }]];
+            [alert addAction:[UIAlertAction actionWithTitle:@"完成" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
+                (void)action;
+                [self.navigationController popViewControllerAnimated:YES];
+            }]];
+            [self presentViewController:alert animated:YES completion:nil];
+        });
+    } failure:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) { return; }
+            self.activating = NO;
+            [self updateUIState];
+            NSString *msg = error.localizedDescription.length > 0
+                ? [NSString stringWithFormat:@"%@（code: %ld）", error.localizedDescription, (long)error.code]
+                : [NSString stringWithFormat:@"激活失败（code: %ld）", (long)error.code];
+            [self showAlert:@"激活失败" message:msg];
+        });
+    }];
+}
+
+- (void)showAlert:(NSString *)title message:(nullable NSString *)message {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+@end
 
 @interface MineHeaderCardView : UIView
 
@@ -499,6 +1110,16 @@
     [self showAlert:@"暂不可用" message:@"当前工程未注册家庭管理页面服务，请确认 ThingSmartFamilyBizBundle 已初始化。"];
 }
 
+- (void)openBTEntryActivation {
+    if (![ThingSmartUser sharedInstance].isLogin) {
+        [self showAlert:@"提示" message:@"请先登录后再激活蓝牙耳机"];
+        return;
+    }
+    MineBTEntryActivationViewController *vc = [[MineBTEntryActivationViewController alloc] init];
+    vc.hidesBottomBarWhenPushed = YES;
+    [self.navigationController pushViewController:vc animated:YES];
+}
+
 - (void)openAddDeviceSheet:(nullable UIView *)sourceView {
     if (![ThingSmartUser sharedInstance].isLogin) {
         [self showAlert:@"提示" message:@"请先登录后再添加设备"];
@@ -663,7 +1284,7 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case 0: return 3; // 设备列表 / 家庭管理 / 添加设备
+        case 0: return 4; // 设备列表 / 家庭管理 / 添加设备 / 蓝牙耳机激活（入门版）
         case 1: return 4; // 云同步 / 转写偏好 / 自定义模板 / 权限与AI授权
         case 2: return 3; // 修改昵称 / 灌流调试 / 导出日志
         case 3: return 1; // 退出登录
@@ -720,9 +1341,13 @@
         } else if (indexPath.row == 1) {
             cell.textLabel.text = @"家庭管理";
             iconName = @"house";
-        } else {
+        } else if (indexPath.row == 2) {
             cell.textLabel.text = @"添加设备 / 配网";
             iconName = @"plus.circle";
+        } else {
+            cell.textLabel.text = @"蓝牙耳机激活（入门版）";
+            cell.detailTextLabel.text = @"普通蓝牙耳机";
+            iconName = @"airpodspro";
         }
     } else if (indexPath.section == 1) {
         if (indexPath.row == 0) {
@@ -772,8 +1397,10 @@
             [self openDeviceManagement];
         } else if (indexPath.row == 1) {
             [self openFamilyManagement];
-        } else {
+        } else if (indexPath.row == 2) {
             [self openAddDeviceSheet:cell];
+        } else {
+            [self openBTEntryActivation];
         }
     } else if (indexPath.section == 1) {
         UIViewController *vc = nil;

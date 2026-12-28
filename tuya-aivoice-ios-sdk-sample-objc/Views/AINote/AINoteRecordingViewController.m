@@ -13,6 +13,8 @@
 #import "AINativeSelectionPopup.h"
 #import "DeviceService.h"
 #import <ThingAudioRecordInterface/ThingAudioRecordInterface.h>
+#import <ThingModuleManager/ThingModule.h>
+#import <ThingModuleServices/ThingFamilyProtocol.h>
 #import <TUniAudioDetectManager/ThingAudioDetectManagerNative.h>
 #import <TUniAudioDetectManager/ThingAudioAuthorizationManager.h>
 #import <TUniAudioDetectManager/ThingAudioBenefitsManager.h>
@@ -336,12 +338,17 @@ static const CGFloat kRulerHeight = 28.0;
 @property (nonatomic, assign) ThingAudioRecordChannel selectedChannel;
 @property (nonatomic, copy) NSString *sourceLanguageCode;
 @property (nonatomic, copy, nullable) NSString *targetLanguageCode; // nil == 不翻译
+@property (nonatomic, assign) BOOL ttsEnabled;
 @property (nonatomic, copy) NSArray<ThingAudioLanguageItem *> *supportedLanguages;
 @property (nonatomic, strong) NSMutableArray<AINoteLiveUtterance *> *utterances;
 @property (nonatomic, strong, nullable) NSTimer *elapsedTimer;
 @property (nonatomic, assign) long long elapsedMs;
 @property (nonatomic, strong, nullable) ThingAudioAvailabilityResult *lastAvailability;
 @property (nonatomic, assign) BOOL transcriptMode;
+@property (nonatomic, assign) NSUInteger amplitudeEventCount;
+@property (nonatomic, assign) NSUInteger processEventCount;
+@property (nonatomic, copy, nullable) NSString *lastProcessErrorText;
+@property (nonatomic, copy, nullable) NSString *lastProcessStageText;
 
 // UI
 @property (nonatomic, strong) UILabel *navTitleLabel;
@@ -367,6 +374,7 @@ static const CGFloat kRulerHeight = 28.0;
 @property (nonatomic, strong) UILabel *emptyTranscriptLabel;
 @property (nonatomic, strong) UIButton *sourceLanguageBtn;
 @property (nonatomic, strong) UIButton *targetLanguageBtn;
+@property (nonatomic, strong) UIButton *ttsToggleButton;
 
 // Bottom Dock
 @property (nonatomic, strong) UIButton *sourceSwitchButton;
@@ -689,15 +697,23 @@ static const CGFloat kRulerHeight = 28.0;
 
     self.targetLanguageBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     self.targetLanguageBtn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    self.targetLanguageBtn.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [self.targetLanguageBtn setImage:langChevImg forState:UIControlStateNormal];
     self.targetLanguageBtn.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
     self.targetLanguageBtn.imageEdgeInsets = UIEdgeInsetsMake(1, 5, 0, -5);
     [self.targetLanguageBtn addTarget:self action:@selector(handlePickTargetLanguage) forControlEvents:UIControlEventTouchUpInside];
     self.targetLanguageBtn.translatesAutoresizingMaskIntoConstraints = NO;
 
+    self.ttsToggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.ttsToggleButton.accessibilityLabel = @"TTS 播报";
+    self.ttsToggleButton.hidden = YES;
+    [self.ttsToggleButton addTarget:self action:@selector(handleToggleTTS) forControlEvents:UIControlEventTouchUpInside];
+    self.ttsToggleButton.translatesAutoresizingMaskIntoConstraints = NO;
+
     [langBar addSubview:self.sourceLanguageBtn];
     [langBar addSubview:arrowPill];
     [langBar addSubview:self.targetLanguageBtn];
+    [langBar addSubview:self.ttsToggleButton];
 
     [self.transcriptCard addSubview:self.cardTitleLabel];
     [self.transcriptCard addSubview:self.closeCardBtn];
@@ -844,7 +860,12 @@ static const CGFloat kRulerHeight = 28.0;
 
         [self.targetLanguageBtn.centerYAnchor constraintEqualToAnchor:langBar.centerYAnchor],
         [self.targetLanguageBtn.leadingAnchor constraintEqualToAnchor:arrowPill.trailingAnchor constant:18],
-        [self.targetLanguageBtn.trailingAnchor constraintLessThanOrEqualToAnchor:langBar.trailingAnchor],
+        [self.targetLanguageBtn.trailingAnchor constraintLessThanOrEqualToAnchor:self.ttsToggleButton.leadingAnchor constant:-6],
+
+        [self.ttsToggleButton.trailingAnchor constraintEqualToAnchor:langBar.trailingAnchor],
+        [self.ttsToggleButton.centerYAnchor constraintEqualToAnchor:langBar.centerYAnchor],
+        [self.ttsToggleButton.widthAnchor constraintEqualToConstant:36],
+        [self.ttsToggleButton.heightAnchor constraintEqualToConstant:36],
     ]];
 
     [self updateSourceSwitchButtonIcon];
@@ -873,6 +894,14 @@ static const CGFloat kRulerHeight = 28.0;
     if (task && (task.state == ThingAudioRecordStateOngoing || task.state == ThingAudioRecordStatePaused)) {
         self.recordState = task.state;
         self.elapsedMs = task.userRecordDuration;
+        if (task.originalLanguage.length > 0) {
+            self.sourceLanguageCode = task.originalLanguage;
+        }
+        if (task.needTranslate && task.targetLanguage.length > 0) {
+            self.targetLanguageCode = task.targetLanguage;
+        }
+        self.ttsEnabled = [self isTranslationEnabled] && task.needTts;
+        [self updateLanguageButtonsUI];
         NSString *timerText = [self formatFullTimerMs:self.elapsedMs];
         self.timerLabel.text = timerText;
         self.inlineTimerLabel.text = timerText;
@@ -888,6 +917,14 @@ static const CGFloat kRulerHeight = 28.0;
     __weak typeof(self) weakSelf = self;
     [[DeviceService sharedInstance] resolveCurrentHomeIdWithCompletion:^(long long homeId, NSError * _Nullable error) {
         weakSelf.ownerId = homeId > 0 ? [NSString stringWithFormat:@"%lld", homeId] : @"";
+        if (homeId > 0) {
+            id<ThingFamilyProtocol> familyImpl = [ThingModule serviceOfOptionalProtocol:@protocol(ThingFamilyProtocol)];
+            long long currentId = (familyImpl && [familyImpl respondsToSelector:@selector(currentFamilyId)]) ? [familyImpl currentFamilyId] : 0;
+            if (currentId <= 0 && familyImpl && [familyImpl respondsToSelector:@selector(updateCurrentFamilyId:)]) {
+                NSLog(@"[AINoteRecording] syncing ThingFamilyProtocol currentFamilyId=%lld", homeId);
+                [familyImpl updateCurrentFamilyId:homeId];
+            }
+        }
         [weakSelf runAvailabilityPrecheck];
     }];
 
@@ -1045,17 +1082,22 @@ static const CGFloat kRulerHeight = 28.0;
 
 - (NSString *)displayNameForLanguageCode:(nullable NSString *)code {
     if (code.length == 0) { return @"不翻译"; }
+    NSString *normalizedCode = code.lowercaseString;
     for (ThingAudioLanguageItem *item in self.supportedLanguages) {
-        if ([item.code isEqualToString:code]) {
-            if (item.name.length > 0) { return item.name; }
-            if (item.selfDescribing.length > 0) { return item.selfDescribing; }
+        if ([item.code.lowercaseString isEqualToString:normalizedCode]) {
+            if (item.name.length > 0 && ![item.name.lowercaseString isEqualToString:normalizedCode]) {
+                return item.name;
+            }
+            if (item.selfDescribing.length > 0 && ![item.selfDescribing.lowercaseString isEqualToString:normalizedCode]) {
+                return item.selfDescribing;
+            }
         }
     }
     NSDictionary<NSString *, NSString *> *fallback = @{
         @"zh": @"中文（简体）",
-        @"zh-Hans": @"中文（简体）",
-        @"zh-TW": @"中文（繁体）",
-        @"zh-Hant": @"中文（繁体）",
+        @"zh-hans": @"中文（简体）",
+        @"zh-tw": @"中文（繁体）",
+        @"zh-hant": @"中文（繁体）",
         @"en": @"英语",
         @"ja": @"日语",
         @"ko": @"韩语",
@@ -1067,17 +1109,95 @@ static const CGFloat kRulerHeight = 28.0;
         @"it": @"意大利语",
         @"ar": @"阿拉伯语",
     };
-    return fallback[code] ?: code;
+    return fallback[normalizedCode] ?: code;
+}
+
+- (BOOL)isTranslationEnabled {
+    NSString *originLang = self.sourceLanguageCode.length > 0 ? self.sourceLanguageCode : @"zh";
+    return (self.targetLanguageCode.length > 0 && ![self.targetLanguageCode isEqualToString:originLang]);
+}
+
+- (void)updateTTSButtonUI {
+    BOOL showTTS = [self isTranslationEnabled];
+    if (!showTTS) {
+        self.ttsEnabled = NO;
+    }
+    self.ttsToggleButton.hidden = !showTTS;
+    if (!showTTS) {
+        return;
+    }
+    UIColor *brandBlue = [UIColor colorWithRed:0x2D/255.0 green:0x73/255.0 blue:0xF5/255.0 alpha:1.0];
+    UIColor *inkColor = [UIColor colorWithRed:0x4B/255.0 green:0x55/255.0 blue:0x63/255.0 alpha:1.0];
+    UIImageSymbolConfiguration *spCfg = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium];
+    NSString *symbol = self.ttsEnabled ? @"speaker.wave.2.fill" : @"speaker.slash";
+    [self.ttsToggleButton setImage:[UIImage systemImageNamed:symbol withConfiguration:spCfg] forState:UIControlStateNormal];
+    self.ttsToggleButton.tintColor = self.ttsEnabled ? brandBlue : inkColor;
 }
 
 - (void)updateLanguageButtonsUI {
     [self.sourceLanguageBtn setTitle:[self displayNameForLanguageCode:self.sourceLanguageCode] forState:UIControlStateNormal];
-    BOOL hasTarget = (self.targetLanguageCode.length > 0);
-    [self.targetLanguageBtn setTitle:[self displayNameForLanguageCode:self.targetLanguageCode] forState:UIControlStateNormal];
+    BOOL hasTarget = [self isTranslationEnabled];
+    [self.targetLanguageBtn setTitle:[self displayNameForLanguageCode:hasTarget ? self.targetLanguageCode : nil] forState:UIControlStateNormal];
     UIColor *activeInk = [UIColor colorWithRed:0x0B/255.0 green:0x0F/255.0 blue:0x19/255.0 alpha:1.0];
     UIColor *mutedGray = [UIColor colorWithRed:0x9C/255.0 green:0xA3/255.0 blue:0xAF/255.0 alpha:1.0];
     [self.targetLanguageBtn setTitleColor:(hasTarget ? activeInk : mutedGray) forState:UIControlStateNormal];
     self.targetLanguageBtn.tintColor = hasTarget ? [UIColor colorWithRed:0x8A/255.0 green:0x94/255.0 blue:0xA6/255.0 alpha:1.0] : mutedGray;
+    [self updateTTSButtonUI];
+}
+
+- (ThingAudioRecordConfig *)buildRealtimeConfigForDeviceId:(NSString *)effectiveDeviceId {
+    BOOL isPhone = [effectiveDeviceId.uppercaseString isEqualToString:@"PHONE"];
+    NSString *originLang = self.sourceLanguageCode.length > 0 ? self.sourceLanguageCode : @"zh";
+    BOOL needTranslate = [self isTranslationEnabled];
+    BOOL needTTS = needTranslate && self.ttsEnabled;
+
+    ThingAudioRecordConfig *config = [[ThingAudioConfigurationManager sharedInstance]
+        recordingConfigForScene:ThingAudioSceneRealtime
+                       deviceId:isPhone ? nil : effectiveDeviceId
+                 sourceLanguage:originLang
+                 targetLanguage:needTranslate ? self.targetLanguageCode : nil];
+    ThingAudioSource source = isPhone ? ThingSystemMic16KMono : ThingEarPhonePro16KMono;
+    config.audioSource = source;
+    config.audioSourceList = @[@(source)];
+    config.ttsPlaybackMode = @(ThingAudioTtsPlaybackModeImmediate);
+    config.needAutoRecognize = NO;
+    config.startLivingStatus = 0;
+    config.needAmplitude = YES;
+    config.needAsr = YES;
+    config.needTranslate = needTranslate;
+    config.needTTS = needTTS;
+    config.businessType = ThingAudioBusinessTypeNote;
+    config.audio3AConfig = [ThingAudio3AConfig optimalConfigForSupportTTS:needTTS];
+    if (needTTS) {
+        ThingAudioTTSOutput ttsOutput = isPhone ? ThingAudioTTSOutput_SYSTEM_MIC : ThingAudioTTSOutput_DEVICE;
+        ThingAudioTTSEncode ttsEncode = isPhone ? ThingAudioTTSEncode_DEFAULT : ThingAudioTTSEncode_OPUS_SILK;
+        NSString *ttsDevId = isPhone ? @"" : effectiveDeviceId;
+        config.ttsConfig = [[ThingAudioTTSConfig alloc] initTtsConfigWith:ttsOutput
+                                                                   encode:ttsEncode
+                                                                  channel:ThingAudioTTSOutputChannel_DEFAULT
+                                                                 deviceId:ttsDevId];
+    } else {
+        config.ttsConfig = nil;
+    }
+    return config;
+}
+
+- (void)handleToggleTTS {
+    if (![self isTranslationEnabled]) {
+        return;
+    }
+    if (@available(iOS 10.0, *)) {
+        UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        [gen impactOccurred];
+    }
+    self.ttsEnabled = !self.ttsEnabled;
+    [self updateTTSButtonUI];
+    NSLog(@"[AINoteRecording] toggle TTS -> %d", self.ttsEnabled);
+    if (self.recordState == ThingAudioRecordStateOngoing || self.recordState == ThingAudioRecordStatePaused) {
+        [self pushUpdatedLanguagesIfRecording];
+    } else {
+        [self showMessage:self.ttsEnabled ? @"已开启 TTS 播报" : @"已关闭 TTS 播报"];
+    }
 }
 
 - (void)pushUpdatedLanguagesIfRecording {
@@ -1085,23 +1205,22 @@ static const CGFloat kRulerHeight = 28.0;
         return;
     }
     NSString *effectiveDeviceId = [self effectiveDeviceId];
-    BOOL isPhone = [effectiveDeviceId.uppercaseString isEqualToString:@"PHONE"];
-    BOOL needTranslate = (self.targetLanguageCode.length > 0 && ![self.targetLanguageCode isEqualToString:self.sourceLanguageCode]);
-    ThingAudioRecordConfig *config = [[ThingAudioConfigurationManager sharedInstance]
-        recordingConfigForScene:ThingAudioSceneRealtime
-                       deviceId:isPhone ? nil : effectiveDeviceId
-                 sourceLanguage:self.sourceLanguageCode
-                 targetLanguage:needTranslate ? self.targetLanguageCode : nil];
-    ThingAudioSource source = isPhone ? ThingSystemMic16KMono : ThingEarPhonePro16KMono;
-    config.audioSource = source;
-    config.audioSourceList = @[@(source)];
-    config.needAsr = YES;
-    config.needTranslate = needTranslate;
-    config.businessType = ThingAudioBusinessTypeNote;
+    ThingAudioRecordConfig *config = [self buildRealtimeConfigForDeviceId:effectiveDeviceId];
+    NSLog(@"[AINoteRecording] updateParams dev=%@ orig=%@ target=%@ trans=%d tts=%d",
+          effectiveDeviceId, config.originalLanguage ?: @"(nil)", config.targetLanguage ?: @"(nil)", config.needTranslate, config.needTTS);
+    __weak typeof(self) weakSelf = self;
     [[ThingAudioDetectManagerNative sharedInstance] updateParamsWithDeviceId:effectiveDeviceId
                                                                       config:config
-                                                                     success:nil
-                                                                     failure:nil];
+                                                                     success:^{
+        NSLog(@"[AINoteRecording] updateParams success");
+    } failure:^(NSError * _Nonnull error) {
+        NSLog(@"[AINoteRecording] updateParams failure code=%ld desc=%@", (long)error.code, error.localizedDescription);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            weakSelf.lastProcessErrorText = [NSString stringWithFormat:@"更新参数失败（%ld）：%@",
+                                             (long)error.code, error.localizedDescription ?: @"未知错误"];
+            [weakSelf refreshEmptyTranscriptLabel];
+        });
+    }];
 }
 
 - (void)handlePickSourceLanguage {
@@ -1148,7 +1267,7 @@ static const CGFloat kRulerHeight = 28.0;
         for (NSUInteger i = 0; i < maxShow; i++) {
             ThingAudioLanguageItem *item = self.supportedLanguages[i];
             NSString *code = item.code ?: @"zh";
-            NSString *label = (item.name.length > 0 ? item.name : (item.selfDescribing.length > 0 ? item.selfDescribing : [self displayNameForLanguageCode:code]));
+            NSString *label = [self displayNameForLanguageCode:code];
             [items addObject:[AINativeSelectionItem itemWithTitle:label
                                                         countText:nil
                                                          selected:[code isEqualToString:currentCode]
@@ -1288,36 +1407,33 @@ static const CGFloat kRulerHeight = 28.0;
 
     [self bindRecordListenerForDeviceId:effectiveDeviceId];
     [self.utterances removeAllObjects];
+    self.amplitudeEventCount = 0;
+    self.processEventCount = 0;
+    self.lastProcessErrorText = nil;
+    self.lastProcessStageText = nil;
     [self.transcriptTableView reloadData];
     self.elapsedMs = 0;
     self.timerLabel.text = @"00:00:00";
     self.inlineTimerLabel.text = @"00:00:00";
     [self.waveformView reset];
+    [self refreshEmptyTranscriptLabel];
     [self updateCardTabUI];
     self.isStarting = YES;
     [self updateControlsForState];
 
-    NSString *originLang = self.sourceLanguageCode.length > 0 ? self.sourceLanguageCode : @"zh";
-    BOOL needTranslate = (self.targetLanguageCode.length > 0 && ![self.targetLanguageCode isEqualToString:originLang]);
-    ThingAudioRecordConfig *config = [[ThingAudioConfigurationManager sharedInstance]
-        recordingConfigForScene:ThingAudioSceneRealtime
-                       deviceId:isPhone ? nil : effectiveDeviceId
-                 sourceLanguage:originLang
-                 targetLanguage:needTranslate ? self.targetLanguageCode : nil];
-    ThingAudioSource source = isPhone ? ThingSystemMic16KMono : ThingEarPhonePro16KMono;
-    config.audioSource = source;
-    config.audioSourceList = @[@(source)];
-    config.ttsPlaybackMode = @(ThingAudioTtsPlaybackModeImmediate);
-    config.needAutoRecognize = NO;
-    config.startLivingStatus = 0;
-    config.needAmplitude = YES;
-    config.needAsr = YES;
-    config.needTranslate = needTranslate;
-    config.businessType = ThingAudioBusinessTypeNote;
+    ThingAudioRecordConfig *config = [self buildRealtimeConfigForDeviceId:effectiveDeviceId];
 
-    NSLog(@"[AINoteRecording] start dev=%@ src=%lu type=%ld biz=%ld asr=%d trans=%d orig=%@ target=%@ ownerId=%@",
-          effectiveDeviceId, (unsigned long)source, (long)config.recordType, (long)config.businessType,
-          config.needAsr, config.needTranslate, config.originalLanguage, config.targetLanguage ?: @"(nil)", self.ownerId ?: @"(nil)");
+    NSLog(@"[AINoteRecording] start dev=%@ src=%lu type=%ld biz=%ld asr=%d trans=%d tts=%d orig=%@ target=%@ ownerId=%@",
+          effectiveDeviceId, (unsigned long)config.audioSource, (long)config.recordType, (long)config.businessType,
+          config.needAsr, config.needTranslate, config.needTTS, config.originalLanguage, config.targetLanguage ?: @"(nil)", self.ownerId ?: @"(nil)");
+    if (self.ownerId.length > 0) {
+        id<ThingFamilyProtocol> familyImpl = [ThingModule serviceOfOptionalProtocol:@protocol(ThingFamilyProtocol)];
+        long long currentId = (familyImpl && [familyImpl respondsToSelector:@selector(currentFamilyId)]) ? [familyImpl currentFamilyId] : 0;
+        NSLog(@"[AINoteRecording] ThingFamilyProtocol currentFamilyId=%lld", currentId);
+        if (currentId <= 0 && familyImpl && [familyImpl respondsToSelector:@selector(updateCurrentFamilyId:)]) {
+            [familyImpl updateCurrentFamilyId:self.ownerId.longLongValue];
+        }
+    }
 
     __weak typeof(self) weakSelf = self;
     [[ThingAudioDetectManagerNative sharedInstance] startAudioRecordingWithDeviceId:effectiveDeviceId
@@ -1479,7 +1595,35 @@ static const CGFloat kRulerHeight = 28.0;
         weakSelf.timerLabel.text = timerText;
         weakSelf.inlineTimerLabel.text = timerText;
         weakSelf.waveformView.elapsedSeconds = weakSelf.elapsedMs / 1000.0;
+        if (weakSelf.utterances.count == 0 && (weakSelf.elapsedMs == 4000 || (weakSelf.elapsedMs > 4000 && weakSelf.elapsedMs % 2000 == 0))) {
+            [weakSelf refreshEmptyTranscriptLabel];
+        }
     }];
+}
+
+- (void)refreshEmptyTranscriptLabel {
+    self.emptyTranscriptLabel.hidden = (self.utterances.count > 0);
+    if (self.utterances.count > 0) {
+        return;
+    }
+    if (self.lastProcessErrorText.length > 0) {
+        self.emptyTranscriptLabel.textColor = [UIColor colorWithRed:0xDC/255.0 green:0x26/255.0 blue:0x26/255.0 alpha:1.0];
+        self.emptyTranscriptLabel.text = self.lastProcessErrorText;
+        return;
+    }
+    self.emptyTranscriptLabel.textColor = [UIColor colorWithRed:0x6B/255.0 green:0x72/255.0 blue:0x80/255.0 alpha:1.0];
+    if (self.recordState == ThingAudioRecordStateOngoing && self.elapsedMs >= 4000) {
+        NSString *stage = self.lastProcessStageText.length > 0 ? self.lastProcessStageText : @"无";
+        if (self.amplitudeEventCount == 0) {
+            self.emptyTranscriptLabel.text = [NSString stringWithFormat:@"已启动录音，但暂未收到麦克风音频流\n（amp=0, proc=%lu, stage=%@）\n请检查麦克风占用/蓝牙路由或灌流开关",
+                                              (unsigned long)self.processEventCount, stage];
+        } else {
+            self.emptyTranscriptLabel.text = [NSString stringWithFormat:@"已收到音频流，等待实时转写返回…\n（amp=%lu, proc=%lu, stage=%@）",
+                                              (unsigned long)self.amplitudeEventCount, (unsigned long)self.processEventCount, stage];
+        }
+    } else {
+        self.emptyTranscriptLabel.text = @"准确选择语言，音频将实时转写为文本。";
+    }
 }
 
 - (void)stopTimer {
@@ -1492,6 +1636,7 @@ static const CGFloat kRulerHeight = 28.0;
 - (void)record:(NSString *)deviceId didUpdateAmplitude:(double)amplitude channel:(NSInteger)channel {
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
+        weakSelf.amplitudeEventCount += 1;
         [weakSelf.waveformView appendAmplitude:amplitude];
     });
 }
@@ -1521,19 +1666,27 @@ static const CGFloat kRulerHeight = 28.0;
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!weakSelf) { return; }
+        weakSelf.processEventCount += 1;
+        weakSelf.lastProcessStageText = [NSString stringWithFormat:@"p%ld/s%ld", (long)result.phase, (long)result.status];
 
         if (result.error) {
             NSString *errMsg = [NSString stringWithFormat:@"实时转写异常（%ld）：%@",
                                 (long)result.error.code,
                                 result.error.localizedDescription ?: @"请检查网络、家庭或账户权益"];
+            weakSelf.lastProcessErrorText = errMsg;
+            [weakSelf refreshEmptyTranscriptLabel];
             [weakSelf showMessage:errMsg];
             return;
         }
 
         if (result.text.length == 0 && result.translateText.length == 0) {
+            if (weakSelf.utterances.count == 0) {
+                [weakSelf refreshEmptyTranscriptLabel];
+            }
             return;
         }
 
+        weakSelf.lastProcessErrorText = nil;
         NSString *key = (result.asrId != 0)
             ? [NSString stringWithFormat:@"%lld-%d", result.asrId, result.channel]
             : (result.requestId.length > 0 ? result.requestId : [NSString stringWithFormat:@"utt-%lu", (unsigned long)weakSelf.utterances.count]);
@@ -1556,7 +1709,7 @@ static const CGFloat kRulerHeight = 28.0;
         if (result.translateText.length > 0) { existing.translateText = result.translateText; }
         existing.isFinal = (result.status == ThingAudioRecordProcessStatusEnd);
 
-        weakSelf.emptyTranscriptLabel.hidden = (weakSelf.utterances.count > 0);
+        [weakSelf refreshEmptyTranscriptLabel];
         [weakSelf.transcriptTableView reloadData];
         if (weakSelf.utterances.count > 0) {
             NSIndexPath *last = [NSIndexPath indexPathForRow:(NSInteger)weakSelf.utterances.count - 1 inSection:0];
@@ -1573,7 +1726,10 @@ static const CGFloat kRulerHeight = 28.0;
         [weakSelf stopTimer];
         [weakSelf updateControlsForState];
         if (error) {
-            [weakSelf showMessage:[NSString stringWithFormat:@"录音异常结束：%@", error.localizedDescription ?: @""]];
+            NSString *msg = [NSString stringWithFormat:@"录音异常结束（%ld）：%@", (long)error.code, error.localizedDescription ?: @""];
+            weakSelf.lastProcessErrorText = msg;
+            [weakSelf refreshEmptyTranscriptLabel];
+            [weakSelf showMessage:msg];
         }
     });
 }

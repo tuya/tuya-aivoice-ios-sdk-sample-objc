@@ -20,6 +20,7 @@
 
 @interface AITSimSegment : NSObject
 @property (nonatomic, copy) NSString *key;
+@property (nonatomic, assign) NSInteger channel; // Call recording: 0 = 对方, 1 = 自己
 @property (nonatomic, copy) NSString *originText;
 @property (nonatomic, copy) NSString *translatedText;
 @property (nonatomic, copy) NSString *timestamp;
@@ -165,7 +166,7 @@
     self.targetLang = svc.simTargetLang.length > 0 ? svc.simTargetLang : @"en";
     self.languages = [svc fallbackLanguages];
     self.ttsEnabled = NO;
-    self.selectedChannel = ThingAudioRecordChannelMicro; // Default to phone microphone
+    self.selectedChannel = self.callRecordingMode ? ThingAudioRecordChannelBt : ThingAudioRecordChannelMicro;
     self.recordState = ThingAudioRecordStateUnknown;
     self.segments = [NSMutableArray array];
     self.segmentByKey = [NSMutableDictionary dictionary];
@@ -173,6 +174,7 @@
     [self setupUI];
     [self updateSourceSwitchButtonUI];
     [self updateLanguageButtonsUI];
+    [self restoreExistingCallTaskIfAny];
     [self updateControls];
 
     __weak typeof(self) weakSelf = self;
@@ -233,7 +235,7 @@
     backBtn.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *navTitle = [[UILabel alloc] init];
-    navTitle.text = @"同声传译";
+    navTitle.text = self.callRecordingMode ? @"电话录音" : @"同声传译";
     navTitle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
     navTitle.textColor = inkColor;
     navTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -460,6 +462,68 @@
 
 #pragma mark - Controls & State
 
+- (nullable NSDictionary *)jsonDictFromMetaValue:(nullable id)rawValue {
+    if ([rawValue isKindOfClass:[NSDictionary class]]) { return (NSDictionary *)rawValue; }
+    NSData *data = nil;
+    if ([rawValue isKindOfClass:[NSString class]]) {
+        data = [(NSString *)rawValue dataUsingEncoding:NSUTF8StringEncoding];
+    } else if ([rawValue isKindOfClass:[NSData class]]) {
+        data = (NSData *)rawValue;
+    }
+    if (data.length == 0) { return nil; }
+    NSError *err = nil;
+    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
+    return (!err && [obj isKindOfClass:[NSDictionary class]]) ? (NSDictionary *)obj : nil;
+}
+
+- (BOOL)isProEarphoneDevice:(nullable ThingSmartDeviceModel *)device {
+    if (!device) { return NO; }
+    NSDictionary *dict = [self jsonDictFromMetaValue:device.configMetas[@"tyabiw4jrd"]];
+    id rawType = dict[@"product_type"];
+    if (![rawType isKindOfClass:[NSString class]] || ![(NSString *)rawType isEqualToString:@"pro_version"]) {
+        return NO;
+    }
+    id supportVal = device.configMetas[@"tyabim4spe"];
+    return ([supportVal respondsToSelector:@selector(intValue)] && [supportVal intValue] == 1);
+}
+
+- (BOOL)isOpusCeltForDevice:(nullable ThingSmartDeviceModel *)device {
+    if (!device) { return NO; }
+    NSDictionary *dict = [self jsonDictFromMetaValue:device.configMetas[@"tyabiw4r8f"]];
+    id format = dict[@"audio_code_format"];
+    return [format isKindOfClass:[NSString class]] && [(NSString *)format isEqualToString:@"opus_celt"];
+}
+
+- (BOOL)isTranslationEnabled {
+    if (!self.callRecordingMode) {
+        return YES;
+    }
+    return (self.targetLang.length > 0 && ![self.targetLang isEqualToString:self.sourceLang]);
+}
+
+- (void)restoreExistingCallTaskIfAny {
+    if (!self.callRecordingMode || self.preferredDevice.devId.length == 0) { return; }
+    NSString *devId = self.preferredDevice.devId;
+    ThingAudioRecordObject *task = [[ThingAudioDetectManagerNative sharedInstance] recordTransferTaskWithDeviceId:devId];
+    if (task && task.recordType == ThingAudioRecordTypeCall &&
+        (task.state == ThingAudioRecordStateOngoing || task.state == ThingAudioRecordStatePaused)) {
+        self.activeDeviceId = devId;
+        self.recordState = task.state;
+        self.elapsedMs = task.userRecordDuration;
+        self.inlineTimerLabel.text = [self formatFullTimerMs:self.elapsedMs];
+        if (task.originalLanguage.length > 0) {
+            self.sourceLang = task.originalLanguage;
+        }
+        self.targetLang = (task.needTranslate && task.targetLanguage.length > 0) ? task.targetLanguage : @"";
+        self.ttsEnabled = [self isTranslationEnabled] && task.needTts;
+        [[NativeAudioService sharedInstance] addRecordListener:self deviceId:devId];
+        [self updateLanguageButtonsUI];
+        if (task.state == ThingAudioRecordStateOngoing) {
+            [self startTimer];
+        }
+    }
+}
+
 - (BOOL)hardwareSupportsRecording {
     if (!self.preferredDevice || !self.preferredDevice.isOnline) { return NO; }
     id supportVal = self.preferredDevice.configMetas[@"tyabim4spe"];
@@ -467,6 +531,9 @@
 }
 
 - (NSString *)targetDeviceId {
+    if (self.callRecordingMode) {
+        return self.preferredDevice.devId ?: @"";
+    }
     if (self.selectedChannel == ThingAudioRecordChannelMicro) {
         return AITranslatePhoneDeviceId;
     }
@@ -479,7 +546,7 @@
 - (void)updateSourceSwitchButtonUI {
     UIImageSymbolConfiguration *srcCfg = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium];
     NSString *symbol = @"iphone";
-    if (self.selectedChannel == ThingAudioRecordChannelBt) {
+    if (self.callRecordingMode || self.selectedChannel == ThingAudioRecordChannelBt) {
         symbol = @"airpodspro";
     } else if (self.selectedChannel == ThingAudioRecordChannelOpus) {
         symbol = @"rectangle.portrait";
@@ -491,6 +558,7 @@
 }
 
 - (NSString *)displayNameForLanguageCode:(NSString *)code {
+    if (code.length == 0) { return @"不翻译"; }
     NSString *name = [[AITranslateService sharedInstance] languageNameForCode:code];
     if ([name isEqualToString:@"中文"]) { return @"中文（简体）"; }
     return name.length > 0 ? name : code;
@@ -499,6 +567,10 @@
 - (void)updateLanguageButtonsUI {
     [self.sourceLanguageBtn setTitle:[self displayNameForLanguageCode:self.sourceLang] forState:UIControlStateNormal];
     [self.targetLanguageBtn setTitle:[self displayNameForLanguageCode:self.targetLang] forState:UIControlStateNormal];
+    if (self.callRecordingMode && ![self isTranslationEnabled]) {
+        self.ttsEnabled = NO;
+    }
+    self.ttsMuteButton.hidden = (self.callRecordingMode && ![self isTranslationEnabled]);
 }
 
 - (void)updateControls {
@@ -568,6 +640,41 @@
 
 - (ThingAudioRecordConfig *)buildConfig {
     NSString *devId = [self targetDeviceId];
+    if (self.callRecordingMode) {
+        BOOL needTranslate = [self isTranslationEnabled];
+        BOOL needTTS = needTranslate && self.ttsEnabled;
+        BOOL isOpusCelt = [self isOpusCeltForDevice:self.preferredDevice];
+
+        ThingAudioRecordConfig *config = [[ThingAudioRecordConfig alloc] init];
+        config.saveDataWhenError = YES;
+        config.businessType = ThingAudioBusinessTypeNote;
+        config.recordType = ThingAudioRecordTypeCall; // 0: 电话录音
+        config.transferType = ThingAudioRecordTransferTypeRealTime;
+        config.audioSource = ThingEarPhonePro16KStereo; // 21: AudioSource.proCall
+        config.audioSourceList = @[@(ThingEarPhonePro16KStereo)];
+        config.needAsr = YES;
+        config.needTranslate = needTranslate;
+        config.needTTS = needTTS;
+        config.needAmplitude = NO;
+        config.ttsEncode = isOpusCelt ? 1 : 0;
+        config.ttsPlaybackMode = @(ThingAudioTtsPlaybackModeImmediate);
+        config.needAutoRecognize = NO;
+        config.startLivingStatus = 0;
+        config.originalLanguage = self.sourceLang.length > 0 ? self.sourceLang : @"zh";
+        config.targetLanguage = needTranslate ? self.targetLang : nil;
+        if (needTTS) {
+            ThingAudioTTSEncode enc = isOpusCelt ? ThingAudioTTSEncode_OPUS_CELT : ThingAudioTTSEncode_OPUS_SILK;
+            ThingAudioTTSConfig *ttsCfg = [[ThingAudioTTSConfig alloc] initTtsConfigWith:ThingAudioTTSOutput_DEVICE
+                                                                                  encode:enc
+                                                                                 channel:ThingAudioTTSOutputChannel_DEFAULT
+                                                                                deviceId:devId];
+            config.ttsConfig = ttsCfg;
+            config.ttsConfigList = @[ttsCfg];
+        }
+        config.audio3AConfig = [ThingAudio3AConfig optimalConfigForSupportTTS:config.needTTS];
+        return config;
+    }
+
     BOOL usePhone = [devId isEqualToString:AITranslatePhoneDeviceId];
     ThingAudioSource source = usePhone ? ThingSystemMic16KMono : ThingEarPhonePro16KMono;
     ThingAudioRecordConfig *config = [[ThingAudioRecordConfig alloc] init];
@@ -630,6 +737,21 @@
 #pragma mark - Actions
 
 - (void)handleDismiss {
+    if (self.callRecordingMode &&
+        (self.recordState == ThingAudioRecordStateOngoing || self.recordState == ThingAudioRecordStatePaused)) {
+        __weak typeof(self) weakSelf = self;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"结束电话录音"
+                                                                       message:@"退出将结束当前电话录音任务，是否确认退出？"
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"结束并退出" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+            (void)action;
+            [weakSelf stopSession];
+            [weakSelf.navigationController popViewControllerAnimated:YES];
+        }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
     [self.navigationController popViewControllerAnimated:YES];
 }
 
@@ -642,6 +764,7 @@
 }
 
 - (void)swapLanguagesTapped {
+    if (self.callRecordingMode && ![self isTranslationEnabled]) { return; }
     [AITranslateStyle triggerLightHaptic];
     NSString *tmp = self.sourceLang;
     self.sourceLang = self.targetLang;
@@ -654,25 +777,74 @@
 
 - (void)pickLanguageIsTarget:(BOOL)isTarget {
     __weak typeof(self) weakSelf = self;
+    NSArray<AITranslateLanguageOption *> *pickerList = self.languages;
+    if (self.callRecordingMode && isTarget) {
+        NSMutableArray<AITranslateLanguageOption *> *withNone = [NSMutableArray arrayWithCapacity:self.languages.count + 1];
+        [withNone addObject:[AITranslateLanguageOption optionWithCode:@"" name:@"不翻译" englishName:@"None"]];
+        [withNone addObjectsFromArray:self.languages];
+        pickerList = [withNone copy];
+    }
     [AITranslateLanguagePickerViewController presentFrom:self
                                                    title:isTarget ? @"选择目标语言" : @"选择源语言"
-                                               languages:self.languages
-                                            selectedCode:isTarget ? self.targetLang : self.sourceLang
+                                               languages:pickerList
+                                            selectedCode:isTarget ? (self.targetLang ?: @"") : self.sourceLang
                                               completion:^(AITranslateLanguageOption *selected) {
         if (isTarget) {
-            weakSelf.targetLang = selected.code;
-            [AITranslateService sharedInstance].simTargetLang = selected.code;
+            weakSelf.targetLang = selected.code ?: @"";
+            if (!weakSelf.callRecordingMode && weakSelf.targetLang.length > 0) {
+                [AITranslateService sharedInstance].simTargetLang = weakSelf.targetLang;
+            }
         } else {
             weakSelf.sourceLang = selected.code;
-            [AITranslateService sharedInstance].simSourceLang = selected.code;
+            if (!weakSelf.callRecordingMode) {
+                [AITranslateService sharedInstance].simSourceLang = selected.code;
+            }
         }
         [weakSelf updateLanguageButtonsUI];
+        [weakSelf updateControls];
         [weakSelf pushUpdatedParamsIfActive];
     }];
 }
 
 - (void)handlePickChannel {
     __weak typeof(self) weakSelf = self;
+    if (self.callRecordingMode) {
+        NSMutableArray<ThingSmartDeviceModel *> *proList = [NSMutableArray array];
+        for (ThingSmartDeviceModel *d in self.availableProDevices) {
+            if ([self isProEarphoneDevice:d]) {
+                [proList addObject:d];
+            }
+        }
+        if (proList.count == 0 && self.preferredDevice && [self isProEarphoneDevice:self.preferredDevice]) {
+            [proList addObject:self.preferredDevice];
+        }
+        if (proList.count == 0) {
+            [AITranslateStyle showToastInView:self.view message:@"电话录音仅支持在线的专业版（Pro）耳机"];
+            return;
+        }
+        NSMutableArray<AINativeSelectionItem *> *items = [NSMutableArray arrayWithCapacity:proList.count];
+        for (ThingSmartDeviceModel *d in proList) {
+            BOOL selected = [d.devId isEqualToString:self.preferredDevice.devId];
+            AINativeSelectionItem *it = [AINativeSelectionItem itemWithTitle:(d.name.length > 0 ? d.name : d.devId)
+                                                                    subtitle:(d.isOnline ? @"在线 · 专业版耳机" : @"离线 · 专业版耳机")
+                                                                    iconName:@"airpodspro"
+                                                                    selected:selected
+                                                                     handler:^{
+                if (weakSelf.recordState == ThingAudioRecordStateOngoing || weakSelf.recordState == ThingAudioRecordStatePaused) {
+                    [AITranslateStyle showToastInView:weakSelf.view message:@"通话录音进行中暂不支持切换设备"];
+                    return;
+                }
+                weakSelf.preferredDevice = d;
+                [weakSelf updateSourceSwitchButtonUI];
+            }];
+            it.disabled = !d.isOnline;
+            [items addObject:it];
+        }
+        [AINativeSelectionPopup presentPopoverFromViewController:self
+                                                    sourceView:self.sourceSwitchButton
+                                                         items:items];
+        return;
+    }
     BOOL hardwareSupported = [self hardwareSupportsRecording];
     NSString *hardwareSub = self.preferredDevice
         ? (hardwareSupported ? (self.preferredDevice.name ?: @"硬件设备") : [NSString stringWithFormat:@"%@（暂不支持录音）", self.preferredDevice.name ?: @"设备"])
@@ -759,6 +931,41 @@
             [AITranslateStyle showToastInView:self.view message:error.localizedDescription ?: @"恢复失败"];
         }];
     } else {
+        if (self.callRecordingMode) {
+            if (!self.preferredDevice || ![self isProEarphoneDevice:self.preferredDevice]) {
+                [AITranslateStyle showToastInView:self.view message:@"电话录音需要专业版（Pro）耳机支持"];
+                return;
+            }
+            if (!self.preferredDevice.isOnline) {
+                [AITranslateStyle showToastInView:self.view message:@"Pro 耳机当前离线，请先连接耳机"];
+                return;
+            }
+            self.isStarting = YES;
+            [self updateControls];
+            NSString *proDevId = self.preferredDevice.devId;
+            [[ThingAudioDetectManagerNative sharedInstance] getEarPhoneBTConnectedStatus:proDevId success:^(BOOL connected) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) self = weakSelf;
+                    if (!self) { return; }
+                    if (!connected) {
+                        self.isStarting = NO;
+                        [self updateControls];
+                        [AITranslateStyle showToastInView:self.view message:@"Pro 耳机经典蓝牙未连接，请先在系统蓝牙中连接耳机"];
+                        return;
+                    }
+                    [self beginActiveRecordingOnDeviceId:proDevId];
+                });
+            } failure:^(NSError *error) {
+                (void)error;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) self = weakSelf;
+                    if (!self) { return; }
+                    [self beginActiveRecordingOnDeviceId:proDevId];
+                });
+            }];
+            return;
+        }
+
         self.isStarting = YES;
         [self updateControls];
         [[AITranslateService sharedInstance] requestMicrophonePermissionWithCompletion:^(BOOL granted) {
@@ -770,35 +977,50 @@
                 [AITranslateStyle showToastInView:self.view message:@"请先开启麦克风权限"];
                 return;
             }
-            NSString *devId = [self targetDeviceId];
-            self.activeDeviceId = devId;
-            [self.segments removeAllObjects];
-            [self.segmentByKey removeAllObjects];
-            [self.tableView reloadData];
-            self.elapsedMs = 0;
-            self.inlineTimerLabel.text = @"00:00:00";
-            [[NativeAudioService sharedInstance] addRecordListener:self deviceId:devId];
-            ThingAudioRecordConfig *cfg = [self buildConfig];
-            NSLog(@"[AITranslateSim] start dev=%@ src=%lu orig=%@ target=%@ tts=%d",
-                  devId, (unsigned long)cfg.audioSource, cfg.originalLanguage, cfg.targetLanguage, cfg.needTTS);
-            [[NativeAudioService sharedInstance] startRecordingWithDeviceId:devId config:cfg success:^(ThingAudioRecordObject *task) {
-                __strong typeof(weakSelf) innerSelf = weakSelf;
-                if (!innerSelf) { return; }
-                NSLog(@"[AITranslateSim] start success recordId=%@", task.recordId ?: @"-");
-                innerSelf.isStarting = NO;
-                innerSelf.recordState = ThingAudioRecordStateOngoing;
-                [innerSelf startTimer];
-                [innerSelf updateControls];
-            } failure:^(NSError *error) {
-                NSLog(@"[AITranslateSim] start failure code=%ld desc=%@", (long)error.code, error.localizedDescription);
-                __strong typeof(weakSelf) innerSelf = weakSelf;
-                if (!innerSelf) { return; }
-                innerSelf.isStarting = NO;
-                [innerSelf updateControls];
-                [AITranslateStyle showToastInView:innerSelf.view message:error.localizedDescription ?: @"启动同传失败"];
-            }];
+            [self beginActiveRecordingOnDeviceId:[self targetDeviceId]];
         }];
     }
+}
+
+- (void)beginActiveRecordingOnDeviceId:(NSString *)devId {
+    if (devId.length == 0) {
+        self.isStarting = NO;
+        [self updateControls];
+        [AITranslateStyle showToastInView:self.view message:@"未找到可用的录音设备"];
+        return;
+    }
+    self.activeDeviceId = devId;
+    [self.segments removeAllObjects];
+    [self.segmentByKey removeAllObjects];
+    [self.tableView reloadData];
+    self.elapsedMs = 0;
+    self.inlineTimerLabel.text = @"00:00:00";
+    [[NativeAudioService sharedInstance] addRecordListener:self deviceId:devId];
+    ThingAudioRecordConfig *cfg = [self buildConfig];
+    NSLog(@"[AITranslateSim] start callMode=%d dev=%@ type=%lu src=%lu orig=%@ target=%@ trans=%d tts=%d",
+          self.callRecordingMode, devId, (unsigned long)cfg.recordType, (unsigned long)cfg.audioSource,
+          cfg.originalLanguage, cfg.targetLanguage ?: @"(nil)", cfg.needTranslate, cfg.needTTS);
+    __weak typeof(self) weakSelf = self;
+    [[NativeAudioService sharedInstance] startRecordingWithDeviceId:devId config:cfg success:^(ThingAudioRecordObject *task) {
+        __strong typeof(weakSelf) innerSelf = weakSelf;
+        if (!innerSelf) { return; }
+        NSLog(@"[AITranslateSim] start success recordId=%@", task.recordId ?: @"-");
+        innerSelf.isStarting = NO;
+        innerSelf.recordState = ThingAudioRecordStateOngoing;
+        [innerSelf startTimer];
+        [innerSelf updateControls];
+    } failure:^(NSError *error) {
+        NSLog(@"[AITranslateSim] start failure code=%ld desc=%@", (long)error.code, error.localizedDescription);
+        __strong typeof(weakSelf) innerSelf = weakSelf;
+        if (!innerSelf) { return; }
+        innerSelf.isStarting = NO;
+        [innerSelf updateControls];
+        NSString *msg = error.localizedDescription ?: (innerSelf.callRecordingMode ? @"启动电话录音失败" : @"启动同传失败");
+        if (innerSelf.callRecordingMode && error.code == ThingAudioRecordDeviceError) {
+            msg = @"请确认当前正使用 Pro 耳机进行通话后再开启电话录音";
+        }
+        [AITranslateStyle showToastInView:innerSelf.view message:msg];
+    }];
 }
 
 - (void)stopTapped {
@@ -879,17 +1101,21 @@
 
         NSString *key = (result.asrId != 0)
             ? [NSString stringWithFormat:@"%lld-%d", result.asrId, result.channel]
-            : (result.requestId.length > 0 ? result.requestId : @"sim-current");
+            : (result.requestId.length > 0
+               ? [NSString stringWithFormat:@"%@-%d", result.requestId, result.channel]
+               : [NSString stringWithFormat:@"sim-%d", result.channel]);
         AITSimSegment *seg = self.segmentByKey[key];
         if (!seg) {
             seg = [[AITSimSegment alloc] init];
             seg.key = key;
+            seg.channel = result.channel;
             seg.originText = @"";
             seg.translatedText = @"";
             seg.timestamp = [self formatFullTimerMs:self.elapsedMs];
             self.segmentByKey[key] = seg;
             [self.segments addObject:seg];
         }
+        seg.channel = result.channel;
         if (result.text.length > 0) { seg.originText = result.text; }
         if (result.translateText.length > 0) { seg.translatedText = result.translateText; }
 
@@ -952,9 +1178,43 @@
         ]];
     }
     AITSimSegment *seg = self.segments[indexPath.row];
-    ((UILabel *)[cell.contentView viewWithTag:101]).text = seg.timestamp;
-    ((UILabel *)[cell.contentView viewWithTag:102]).text = seg.originText.length > 0 ? seg.originText : @"识别中…";
-    ((UILabel *)[cell.contentView viewWithTag:103]).text = seg.translatedText.length > 0 ? seg.translatedText : @"翻译中…";
+    UILabel *timeLbl = (UILabel *)[cell.contentView viewWithTag:101];
+    UILabel *originLbl = (UILabel *)[cell.contentView viewWithTag:102];
+    UILabel *transLbl = (UILabel *)[cell.contentView viewWithTag:103];
+    timeLbl.text = seg.timestamp;
+
+    NSString *originBody = seg.originText.length > 0 ? seg.originText : @"识别中…";
+    if (self.callRecordingMode) {
+        // ThingAudioRecordCallAudioAdapter: channel 0 = 对方音频, channel 1 = 自己音频
+        BOOL isSelf = (seg.channel == 1);
+        NSString *tagText = isSelf ? @"【自己】" : @"【对方】";
+        UIColor *tagColor = isSelf
+            ? [UIColor colorWithRed:0x2D/255.0 green:0x73/255.0 blue:0xF5/255.0 alpha:1.0]
+            : [UIColor colorWithRed:0x16/255.0 green:0xA3/255.0 blue:0x4A/255.0 alpha:1.0];
+        UIColor *bodyColor = [UIColor colorWithRed:0x11/255.0 green:0x18/255.0 blue:0x27/255.0 alpha:1.0];
+        NSMutableAttributedString *attr = [[NSMutableAttributedString alloc]
+            initWithString:[NSString stringWithFormat:@"%@%@", tagText, originBody]
+                attributes:@{
+                    NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightRegular],
+                    NSForegroundColorAttributeName: bodyColor,
+                }];
+        [attr addAttributes:@{
+            NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold],
+            NSForegroundColorAttributeName: tagColor,
+        } range:NSMakeRange(0, tagText.length)];
+        originLbl.attributedText = attr;
+    } else {
+        originLbl.attributedText = nil;
+        originLbl.text = originBody;
+    }
+
+    if (self.callRecordingMode && ![self isTranslationEnabled] && seg.translatedText.length == 0) {
+        transLbl.hidden = YES;
+        transLbl.text = nil;
+    } else {
+        transLbl.hidden = NO;
+        transLbl.text = seg.translatedText.length > 0 ? seg.translatedText : @"翻译中…";
+    }
     return cell;
 }
 

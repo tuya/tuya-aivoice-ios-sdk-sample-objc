@@ -362,7 +362,11 @@
     self.audioPlayer = player;
     if ([player play]) {
         [self updatePlayButtonIcon:YES];
-        self.progressTimer = [NSTimer scheduledTimerWithTimeInterval:0.1 target:self selector:@selector(updateProgress) userInfo:nil repeats:YES];
+        __weak typeof(self) weakSelf = self;
+        self.progressTimer = [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer * _Nonnull timer) {
+            (void)timer;
+            [weakSelf updateProgress];
+        }];
     }
 }
 

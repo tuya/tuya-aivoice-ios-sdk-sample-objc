@@ -12,7 +12,7 @@
 #import "AINoteRecordingViewController.h"
 #import "AINoteDetailViewController.h"
 #import "AINoteToolsViewController.h"
-#import "AITranslateCallViewController.h"
+#import "AITranslateSimultaneousViewController.h"
 #import "MineBenefitsViewController.h"
 #import "DeviceService.h"
 #import <ThingAudioRecordInterface/ThingAudioRecordInterface.h>
@@ -124,8 +124,11 @@
 @property (nonatomic, strong) AINoteRecordingBannerView *recordingBanner;
 @property (nonatomic, strong) NSLayoutConstraint *heroRowHeightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *bannerHeightConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *importAudioHeightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *importTopToHeroConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *importTopToBannerConstraint;
+@property (nonatomic, assign) BOOL bannerIsCallRecording;
+@property (nonatomic, copy, nullable) NSString *bannerTaskDeviceId;
 
 // List
 @property (nonatomic, strong) UITableView *tableView;
@@ -262,7 +265,7 @@
     [self.callRecordCard addTarget:self action:@selector(handleOpenCallRecording) forControlEvents:UIControlEventTouchUpInside];
     self.callRecordCard.translatesAutoresizingMaskIntoConstraints = NO;
 
-    // Row 4: "导入音频" full-width clean white card
+    // Row 4: "导入音频" full-width clean white card (shown below hero row only when Pro earphone exists)
     self.importAudioCard = [[UIControl alloc] init];
     self.importAudioCard.backgroundColor = UIColor.whiteColor;
     self.importAudioCard.layer.cornerRadius = 16;
@@ -270,6 +273,7 @@
     self.importAudioCard.layer.shadowOpacity = 0.025;
     self.importAudioCard.layer.shadowOffset = CGSizeMake(0, 2);
     self.importAudioCard.layer.shadowRadius = 8;
+    self.importAudioCard.clipsToBounds = YES;
     [self.importAudioCard addTarget:self action:@selector(handleOpenImportTool) forControlEvents:UIControlEventTouchUpInside];
     self.importAudioCard.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -333,7 +337,7 @@
     self.recordingBanner.translatesAutoresizingMaskIntoConstraints = NO;
     __weak typeof(self) weakSelf = self;
     self.recordingBanner.onTap = ^{
-        [weakSelf handleOpenRecordingScreen];
+        [weakSelf handleRecordingBannerTapped];
     };
 
     [self.topHeaderView addSubview:self.headerTitleLabel];
@@ -459,8 +463,9 @@
     self.searchBarHeightConstraint = [self.searchBar.heightAnchor constraintEqualToConstant:0];
     self.heroRowHeightConstraint = [self.startRecordCard.heightAnchor constraintEqualToConstant:106];
     self.bannerHeightConstraint = [self.recordingBanner.heightAnchor constraintEqualToConstant:0];
-    self.importTopToHeroConstraint = [self.importAudioCard.topAnchor constraintEqualToAnchor:self.startRecordCard.bottomAnchor constant:14];
-    self.importTopToBannerConstraint = [self.importAudioCard.topAnchor constraintEqualToAnchor:self.recordingBanner.bottomAnchor constant:14];
+    self.importAudioHeightConstraint = [self.importAudioCard.heightAnchor constraintEqualToConstant:0];
+    self.importTopToHeroConstraint = [self.importAudioCard.topAnchor constraintEqualToAnchor:self.startRecordCard.bottomAnchor constant:0];
+    self.importTopToBannerConstraint = [self.importAudioCard.topAnchor constraintEqualToAnchor:self.recordingBanner.bottomAnchor constant:0];
     self.importTopToBannerConstraint.active = NO;
 
     [NSLayoutConstraint activateConstraints:@[
@@ -497,7 +502,7 @@
         self.importTopToHeroConstraint,
         [self.importAudioCard.leadingAnchor constraintEqualToAnchor:self.topHeaderView.leadingAnchor constant:16],
         [self.importAudioCard.trailingAnchor constraintEqualToAnchor:self.topHeaderView.trailingAnchor constant:-16],
-        [self.importAudioCard.heightAnchor constraintEqualToConstant:56],
+        self.importAudioHeightConstraint,
 
         [importIcon.leadingAnchor constraintEqualToAnchor:self.importAudioCard.leadingAnchor constant:18],
         [importIcon.centerYAnchor constraintEqualToAnchor:self.importAudioCard.centerYAnchor],
@@ -579,6 +584,86 @@
         [self.batchDeleteButton.topAnchor constraintEqualToAnchor:self.multiSelectBottomBar.topAnchor],
         [self.batchDeleteButton.bottomAnchor constraintEqualToAnchor:self.multiSelectBottomBar.bottomAnchor],
     ]];
+
+    [self updateHeroSecondaryModeUI];
+}
+
+#pragma mark - Pro Earphone Helpers (Aligned with AINote Modes/index.tsx)
+
+- (nullable NSDictionary *)jsonDictFromConfigMeta:(nullable id)rawValue {
+    if ([rawValue isKindOfClass:[NSDictionary class]]) { return (NSDictionary *)rawValue; }
+    NSData *data = nil;
+    if ([rawValue isKindOfClass:[NSString class]]) {
+        data = [(NSString *)rawValue dataUsingEncoding:NSUTF8StringEncoding];
+    } else if ([rawValue isKindOfClass:[NSData class]]) {
+        data = (NSData *)rawValue;
+    }
+    if (data.length == 0) { return nil; }
+    NSError *err = nil;
+    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
+    return (!err && [obj isKindOfClass:[NSDictionary class]]) ? (NSDictionary *)obj : nil;
+}
+
+- (BOOL)isProEarphoneDevice:(nullable ThingSmartDeviceModel *)device {
+    if (!device) { return NO; }
+    NSDictionary *dict = [self jsonDictFromConfigMeta:device.configMetas[@"tyabiw4jrd"]];
+    id rawType = dict[@"product_type"];
+    if (![rawType isKindOfClass:[NSString class]] || ![(NSString *)rawType isEqualToString:@"pro_version"]) {
+        return NO;
+    }
+    id supportVal = device.configMetas[@"tyabim4spe"];
+    return ([supportVal respondsToSelector:@selector(intValue)] && [supportVal intValue] == 1);
+}
+
+- (NSArray<ThingSmartDeviceModel *> *)proEarphoneDevices {
+    NSMutableArray<ThingSmartDeviceModel *> *list = [NSMutableArray array];
+    for (ThingSmartDeviceModel *d in self.devices) {
+        if ([self isProEarphoneDevice:d]) {
+            [list addObject:d];
+        }
+    }
+    [list sortUsingComparator:^NSComparisonResult(ThingSmartDeviceModel *a, ThingSmartDeviceModel *b) {
+        if (a.isOnline != b.isOnline) {
+            return a.isOnline ? NSOrderedAscending : NSOrderedDescending;
+        }
+        return NSOrderedSame;
+    }];
+    return [list copy];
+}
+
+- (BOOL)hasProEarphone {
+    return [self proEarphoneDevices].count > 0;
+}
+
+- (nullable ThingSmartDeviceModel *)onlineProEarphoneDevice {
+    ThingSmartDeviceModel *current = [self currentDeviceModel];
+    if (current && current.isOnline && [self isProEarphoneDevice:current]) {
+        return current;
+    }
+    for (ThingSmartDeviceModel *d in [self proEarphoneDevices]) {
+        if (d.isOnline) {
+            return d;
+        }
+    }
+    return nil;
+}
+
+- (void)updateHeroSecondaryModeUI {
+    BOOL hasPro = [self hasProEarphone];
+    BOOL isRecordingBannerShown = !self.recordingBanner.hidden;
+    UIImageSymbolConfiguration *iconCfg = [UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightMedium];
+    if (hasPro) {
+        self.callRecordCard.iconView.image = [UIImage systemImageNamed:@"phone.badge.waveform" withConfiguration:iconCfg];
+        self.callRecordCard.titleLabel.text = @"电话录音";
+    } else {
+        self.callRecordCard.iconView.image = [UIImage systemImageNamed:@"square.and.arrow.down" withConfiguration:iconCfg];
+        self.callRecordCard.titleLabel.text = @"导入音频";
+    }
+    BOOL showImportRow = (!isRecordingBannerShown && hasPro);
+    self.importAudioCard.hidden = !showImportRow;
+    self.importAudioHeightConstraint.constant = showImportRow ? 56 : 0;
+    self.importTopToHeroConstraint.constant = showImportRow ? 14 : 0;
+    self.importTopToBannerConstraint.constant = 0;
 }
 
 #pragma mark - Data Loading
@@ -623,6 +708,7 @@
                     [weakSelf selectDevice:preferred];
                 }
             }
+            [weakSelf updateHeroSecondaryModeUI];
             [weakSelf refreshActiveRecordingBanner];
         });
     } failure:^(NSError * _Nonnull error) {
@@ -825,14 +911,35 @@
         task = [[ThingAudioDetectManagerNative sharedInstance] recordTransferTaskWithDeviceId:@"PHONE"];
         active = (task != nil && (task.state == ThingAudioRecordStateOngoing || task.state == ThingAudioRecordStatePaused));
     }
+    if (!active) {
+        for (ThingSmartDeviceModel *proDev in [self proEarphoneDevices]) {
+            ThingAudioRecordObject *proTask = [[ThingAudioDetectManagerNative sharedInstance] recordTransferTaskWithDeviceId:proDev.devId];
+            if (proTask && (proTask.state == ThingAudioRecordStateOngoing || proTask.state == ThingAudioRecordStatePaused)) {
+                task = proTask;
+                active = YES;
+                break;
+            }
+        }
+    }
 
     if (active) {
         self.bannerPaused = (task.state == ThingAudioRecordStatePaused);
         self.bannerDurationMs = task.userRecordDuration;
+        self.bannerIsCallRecording = (task.recordType == ThingAudioRecordTypeCall);
+        self.bannerTaskDeviceId = task.deviceId;
+        NSString *bannerDevName = self.activeDeviceName ?: @"手机麦克风";
+        if (task.deviceId.length > 0) {
+            for (ThingSmartDeviceModel *d in self.devices) {
+                if ([d.devId isEqualToString:task.deviceId]) {
+                    bannerDevName = d.name.length > 0 ? d.name : d.devId;
+                    break;
+                }
+            }
+        }
         [self.recordingBanner updateWithRecording:YES
                                            paused:self.bannerPaused
                                        durationMs:self.bannerDurationMs
-                                       deviceName:self.activeDeviceName ?: @"手机麦克风"];
+                                       deviceName:bannerDevName];
         self.startRecordCard.hidden = YES;
         self.callRecordCard.hidden = YES;
         self.importTopToHeroConstraint.active = NO;
@@ -845,6 +952,8 @@
             [self stopBannerTimer];
         }
     } else {
+        self.bannerIsCallRecording = NO;
+        self.bannerTaskDeviceId = nil;
         [self.recordingBanner updateWithRecording:NO paused:NO durationMs:0 deviceName:nil];
         self.startRecordCard.hidden = NO;
         self.callRecordCard.hidden = NO;
@@ -854,6 +963,7 @@
         self.bannerHeightConstraint.constant = 0;
         [self stopBannerTimer];
     }
+    [self updateHeroSecondaryModeUI];
 }
 
 - (void)startBannerTimer {
@@ -1044,11 +1154,81 @@
     [self.navigationController pushViewController:vc animated:YES];
 }
 
+- (void)handleRecordingBannerTapped {
+    if (self.bannerIsCallRecording) {
+        ThingSmartDeviceModel *proDev = nil;
+        if (self.bannerTaskDeviceId.length > 0) {
+            for (ThingSmartDeviceModel *d in [self proEarphoneDevices]) {
+                if ([d.devId isEqualToString:self.bannerTaskDeviceId]) {
+                    proDev = d;
+                    break;
+                }
+            }
+        }
+        proDev = proDev ?: [self onlineProEarphoneDevice] ?: [self proEarphoneDevices].firstObject;
+        AITranslateSimultaneousViewController *vc = [[AITranslateSimultaneousViewController alloc] init];
+        vc.callRecordingMode = YES;
+        vc.preferredDevice = proDev;
+        vc.availableProDevices = [self proEarphoneDevices];
+        vc.hidesBottomBarWhenPushed = YES;
+        [self.navigationController pushViewController:vc animated:YES];
+        return;
+    }
+    [self handleOpenRecordingScreen];
+}
+
 - (void)handleOpenCallRecording {
-    AITranslateCallViewController *vc = [[AITranslateCallViewController alloc] init];
-    vc.preferredDevice = [self currentDeviceModel];
-    vc.hidesBottomBarWhenPushed = YES;
-    [self.navigationController pushViewController:vc animated:YES];
+    // Aligned with AINote Modes/index.tsx: without a Pro earphone, the green button acts as Import Audio.
+    if (![self hasProEarphone]) {
+        [self handleOpenImportTool];
+        return;
+    }
+
+    ThingSmartDeviceModel *proDev = [self onlineProEarphoneDevice];
+    if (!proDev) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Pro 耳机未在线"
+                                                                       message:@"使用电话录音功能前，请确保专业版（Pro）耳机已连接并处于在线状态。"
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+
+    // Also verify classic Bluetooth connection before entering call recording (aligned with recordingMode/index.tsx).
+    __weak typeof(self) weakSelf = self;
+    [[ThingAudioDetectManagerNative sharedInstance] getEarPhoneBTConnectedStatus:proDev.devId success:^(BOOL connected) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) { return; }
+            if (!connected) {
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"蓝牙未连接"
+                                                                               message:@"Pro 耳机经典蓝牙未连接，请先在系统蓝牙中连接耳机后再开启电话录音。"
+                                                                        preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
+                [self presentViewController:alert animated:YES completion:nil];
+                return;
+            }
+            AITranslateSimultaneousViewController *vc = [[AITranslateSimultaneousViewController alloc] init];
+            vc.callRecordingMode = YES;
+            vc.preferredDevice = proDev;
+            vc.availableProDevices = [self proEarphoneDevices];
+            vc.hidesBottomBarWhenPushed = YES;
+            [self.navigationController pushViewController:vc animated:YES];
+        });
+    } failure:^(NSError * _Nonnull error) {
+        (void)error;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) { return; }
+            // Fallback when BT status query fails while device.isOnline == YES
+            AITranslateSimultaneousViewController *vc = [[AITranslateSimultaneousViewController alloc] init];
+            vc.callRecordingMode = YES;
+            vc.preferredDevice = proDev;
+            vc.availableProDevices = [self proEarphoneDevices];
+            vc.hidesBottomBarWhenPushed = YES;
+            [self.navigationController pushViewController:vc animated:YES];
+        });
+    }];
 }
 
 - (void)handleOpenImportTool {

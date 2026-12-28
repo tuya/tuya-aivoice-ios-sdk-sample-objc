@@ -349,6 +349,597 @@ typedef NS_ENUM(NSInteger, AINoteDetailTab) {
 
 @end
 
+#pragma mark - Mind Map Models, Parser & Native Interactive View
+
+static NSString *AINoteStripSummaryTodoBlocks(NSString *summary) {
+    if (summary.length == 0) { return @""; }
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"\\[//\\]:\\s*#\\s*\\(todo:start\\)[\\s\\S]*?\\[//\\]:\\s*#\\s*\\(todo:end\\)\\n*"
+                                                                        options:0
+                                                                          error:nil];
+    if (!re) { return summary; }
+    NSString *stripped = [re stringByReplacingMatchesInString:summary
+                                                      options:0
+                                                        range:NSMakeRange(0, summary.length)
+                                                 withTemplate:@""];
+    return [stripped stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+/// Port of AINote miniapp `src/utils/markmap.ts`:
+/// converts plain paragraph lines under headings (outside fences) into `- ` list items
+/// so they become visible child nodes in the mind map tree.
+static NSString *AINoteNormalizeMarkdownForMarkmap(NSString *markdown) {
+    if (markdown.length == 0) { return @""; }
+    NSRegularExpression *fenceRe = [NSRegularExpression regularExpressionWithPattern:@"^\\s*(```|~~~)" options:0 error:nil];
+    NSRegularExpression *nodeLineRe = [NSRegularExpression regularExpressionWithPattern:@"^\\s*(#{1,6}\\s|[-*+]\\s|\\d+[.)]\\s|>|\\||<|(-{3,}|\\*{3,}|_{3,})\\s*$)" options:0 error:nil];
+
+    BOOL inFence = NO;
+    NSArray<NSString *> *lines = [markdown componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+    NSMutableArray<NSString *> *outLines = [NSMutableArray arrayWithCapacity:lines.count];
+    for (NSString *line in lines) {
+        NSRange fullRange = NSMakeRange(0, line.length);
+        if (fenceRe && [fenceRe firstMatchInString:line options:0 range:fullRange]) {
+            inFence = !inFence;
+            [outLines addObject:line];
+            continue;
+        }
+        NSString *trimmed = [line stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        if (inFence || trimmed.length == 0 || (nodeLineRe && [nodeLineRe firstMatchInString:line options:0 range:fullRange])) {
+            [outLines addObject:line];
+            continue;
+        }
+        NSRange leadWs = [line rangeOfString:@"^\\s*" options:NSRegularExpressionSearch];
+        NSString *indent = (leadWs.location != NSNotFound) ? [line substringWithRange:leadWs] : @"";
+        [outLines addObject:[NSString stringWithFormat:@"%@- %@", indent, trimmed]];
+    }
+    return [outLines componentsJoinedByString:@"\n"];
+}
+
+static NSString *AINoteCleanMindMapLabel(NSString *raw) {
+    if (raw.length == 0) { return @""; }
+    NSString *s = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    s = [s stringByReplacingOccurrencesOfString:@"**" withString:@""];
+    s = [s stringByReplacingOccurrencesOfString:@"__" withString:@""];
+    s = [s stringByReplacingOccurrencesOfString:@"`" withString:@""];
+    NSRegularExpression *linkRe = [NSRegularExpression regularExpressionWithPattern:@"\\[([^\\]]+)\\]\\([^)]+\\)" options:0 error:nil];
+    if (linkRe) {
+        s = [linkRe stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:@"$1"];
+    }
+    NSRegularExpression *italicRe = [NSRegularExpression regularExpressionWithPattern:@"(?<!\\*)\\*([^*]+)\\*(?!\\*)" options:0 error:nil];
+    if (italicRe) {
+        s = [italicRe stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:@"$1"];
+    }
+    return [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+@interface AINoteMindMapNode : NSObject
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, assign) NSInteger depth;
+@property (nonatomic, assign) NSInteger branchIndex;
+@property (nonatomic, assign) BOOL collapsed;
+@property (nonatomic, strong) NSMutableArray<AINoteMindMapNode *> *children;
+// Computed layout geometry in canvas coordinates
+@property (nonatomic, assign) CGRect frame;
+@property (nonatomic, assign) CGFloat subtreeHeight;
+@property (nonatomic, assign) CGPoint toggleCenter;
+@property (nonatomic, assign) BOOL hasToggle;
+@end
+
+@implementation AINoteMindMapNode
+- (instancetype)initWithTitle:(NSString *)title depth:(NSInteger)depth {
+    self = [super init];
+    if (self) {
+        _title = [title copy] ?: @"";
+        _depth = depth;
+        _children = [NSMutableArray array];
+    }
+    return self;
+}
+@end
+
+static AINoteMindMapNode *AINoteBuildMindMapTree(NSString *summaryMarkdown, NSString * _Nullable fallbackTitle) {
+    NSString *stripped = AINoteStripSummaryTodoBlocks(summaryMarkdown);
+    NSString *normalized = AINoteNormalizeMarkdownForMarkmap(stripped);
+    if (normalized.length == 0) {
+        return nil;
+    }
+
+    NSString *rootTitle = fallbackTitle.length > 0 ? fallbackTitle : @"思维导图";
+    AINoteMindMapNode *root = [[AINoteMindMapNode alloc] initWithTitle:rootTitle depth:0];
+
+    NSRegularExpression *headingRe = [NSRegularExpression regularExpressionWithPattern:@"^(#{1,6})\\s+(.*)$" options:0 error:nil];
+    NSRegularExpression *listRe = [NSRegularExpression regularExpressionWithPattern:@"^(\\s*)(?:[-*+]|\\d+[.)])\\s+(.*)$" options:0 error:nil];
+    NSRegularExpression *quoteRe = [NSRegularExpression regularExpressionWithPattern:@"^\\s*>+\\s*(.*)$" options:0 error:nil];
+    NSRegularExpression *hrRe = [NSRegularExpression regularExpressionWithPattern:@"^\\s*(-{3,}|\\*{3,}|_{3,})\\s*$" options:0 error:nil];
+    NSRegularExpression *fenceRe = [NSRegularExpression regularExpressionWithPattern:@"^\\s*(```|~~~)" options:0 error:nil];
+
+    // Heading stack stores @{ @"level": @(1..6), @"node": node }
+    NSMutableArray<NSDictionary *> *headingStack = [NSMutableArray array];
+    // List stack stores @{ @"indent": @(spaces), @"node": node }
+    NSMutableArray<NSDictionary *> *listStack = [NSMutableArray array];
+    BOOL inFence = NO;
+    BOOL usedH1AsRoot = NO;
+
+    NSArray<NSString *> *lines = [normalized componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+    for (NSString *line in lines) {
+        NSRange full = NSMakeRange(0, line.length);
+        if (fenceRe && [fenceRe firstMatchInString:line options:0 range:full]) {
+            inFence = !inFence;
+            continue;
+        }
+        if (inFence) { continue; }
+        NSString *trimmed = [line stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        if (trimmed.length == 0) { continue; }
+        if (hrRe && [hrRe firstMatchInString:line options:0 range:full]) { continue; }
+
+        NSTextCheckingResult *hMatch = headingRe ? [headingRe firstMatchInString:line options:0 range:full] : nil;
+        if (hMatch && hMatch.numberOfRanges >= 3) {
+            NSInteger level = [line substringWithRange:[hMatch rangeAtIndex:1]].length;
+            NSString *title = AINoteCleanMindMapLabel([line substringWithRange:[hMatch rangeAtIndex:2]]);
+            if (title.length == 0) { continue; }
+            [listStack removeAllObjects];
+
+            if (level == 1 && !usedH1AsRoot && root.children.count == 0) {
+                root.title = title;
+                usedH1AsRoot = YES;
+                [headingStack removeAllObjects];
+                [headingStack addObject:@{@"level": @(1), @"node": root}];
+                continue;
+            }
+            while (headingStack.count > 0 && [headingStack.lastObject[@"level"] integerValue] >= level) {
+                [headingStack removeLastObject];
+            }
+            AINoteMindMapNode *parent = headingStack.count > 0 ? headingStack.lastObject[@"node"] : root;
+            AINoteMindMapNode *node = [[AINoteMindMapNode alloc] initWithTitle:title depth:parent.depth + 1];
+            [parent.children addObject:node];
+            [headingStack addObject:@{@"level": @(level), @"node": node}];
+            continue;
+        }
+
+        NSTextCheckingResult *lMatch = listRe ? [listRe firstMatchInString:line options:0 range:full] : nil;
+        if (lMatch && lMatch.numberOfRanges >= 3) {
+            NSString *ws = [line substringWithRange:[lMatch rangeAtIndex:1]];
+            NSInteger indent = 0;
+            for (NSUInteger i = 0; i < ws.length; i++) {
+                indent += ([ws characterAtIndex:i] == '\t') ? 2 : 1;
+            }
+            NSString *title = AINoteCleanMindMapLabel([line substringWithRange:[lMatch rangeAtIndex:2]]);
+            if (title.length == 0) { continue; }
+            while (listStack.count > 0 && [listStack.lastObject[@"indent"] integerValue] >= indent) {
+                [listStack removeLastObject];
+            }
+            AINoteMindMapNode *parent = listStack.count > 0
+                ? listStack.lastObject[@"node"]
+                : (headingStack.count > 0 ? headingStack.lastObject[@"node"] : root);
+            AINoteMindMapNode *node = [[AINoteMindMapNode alloc] initWithTitle:title depth:parent.depth + 1];
+            [parent.children addObject:node];
+            [listStack addObject:@{@"indent": @(indent), @"node": node}];
+            continue;
+        }
+
+        NSTextCheckingResult *qMatch = quoteRe ? [quoteRe firstMatchInString:line options:0 range:full] : nil;
+        if (qMatch && qMatch.numberOfRanges >= 2) {
+            NSString *title = AINoteCleanMindMapLabel([line substringWithRange:[qMatch rangeAtIndex:1]]);
+            if (title.length == 0) { continue; }
+            AINoteMindMapNode *parent = headingStack.count > 0 ? headingStack.lastObject[@"node"] : root;
+            AINoteMindMapNode *node = [[AINoteMindMapNode alloc] initWithTitle:title depth:parent.depth + 1];
+            [parent.children addObject:node];
+        }
+    }
+
+    // Assign branch colors from top-level children
+    for (NSUInteger i = 0; i < root.children.count; i++) {
+        NSInteger idx = (NSInteger)i;
+        NSMutableArray<AINoteMindMapNode *> *queue = [NSMutableArray arrayWithObject:root.children[i]];
+        while (queue.count > 0) {
+            AINoteMindMapNode *cur = queue.firstObject;
+            [queue removeObjectAtIndex:0];
+            cur.branchIndex = idx;
+            [queue addObjectsFromArray:cur.children];
+        }
+    }
+    if (root.children.count == 0 && !usedH1AsRoot) {
+        return nil;
+    }
+    return root;
+}
+
+static UIColor *AINoteMindMapBranchColor(NSInteger branchIndex) {
+    static NSArray<UIColor *> *palette = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        palette = @[
+            [UIColor colorWithRed:0x2D/255.0 green:0x73/255.0 blue:0xF5/255.0 alpha:1.0],
+            [UIColor colorWithRed:0x10/255.0 green:0xB9/255.0 blue:0x81/255.0 alpha:1.0],
+            [UIColor colorWithRed:0xF5/255.0 green:0x9E/255.0 blue:0x0B/255.0 alpha:1.0],
+            [UIColor colorWithRed:0x8B/255.0 green:0x5C/255.0 blue:0xF6/255.0 alpha:1.0],
+            [UIColor colorWithRed:0xEF/255.0 green:0x44/255.0 blue:0x44/255.0 alpha:1.0],
+            [UIColor colorWithRed:0x06/255.0 green:0xB6/255.0 blue:0xD4/255.0 alpha:1.0],
+        ];
+    });
+    return palette[labs(branchIndex) % palette.count];
+}
+
+@interface AINoteMindMapCanvasView : UIView
+@property (nonatomic, strong, nullable) AINoteMindMapNode *rootNode;
+@property (nonatomic, copy, nullable) void (^onTreeLayoutChanged)(CGSize contentSize);
+- (CGSize)relayoutTree;
+@end
+
+@implementation AINoteMindMapCanvasView
+
+static const CGFloat kMMMargin = 28.0;
+static const CGFloat kMMHorizontalGap = 44.0;
+static const CGFloat kMMVerticalGap = 14.0;
+static const CGFloat kMMMaxNodeWidth = 220.0;
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = UIColor.whiteColor;
+        self.opaque = YES;
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleCanvasTap:)];
+        [self addGestureRecognizer:tap];
+    }
+    return self;
+}
+
+- (UIFont *)fontForNode:(AINoteMindMapNode *)node {
+    if (node.depth == 0) {
+        return [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    }
+    if (node.depth == 1) {
+        return [UIFont systemFontOfSize:14.5 weight:UIFontWeightMedium];
+    }
+    return [UIFont systemFontOfSize:13.5 weight:UIFontWeightRegular];
+}
+
+- (CGSize)measureNode:(AINoteMindMapNode *)node {
+    UIFont *font = [self fontForNode:node];
+    CGFloat maxTextW = (node.depth == 0) ? 180.0 : kMMMaxNodeWidth;
+    CGRect bounds = [node.title boundingRectWithSize:CGSizeMake(maxTextW, CGFLOAT_MAX)
+                                             options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
+                                          attributes:@{NSFontAttributeName: font}
+                                             context:nil];
+    CGFloat padX = (node.depth == 0) ? 14.0 : 8.0;
+    CGFloat padY = (node.depth == 0) ? 8.0 : 5.0;
+    CGFloat w = ceil(bounds.size.width) + padX * 2.0;
+    CGFloat h = ceil(bounds.size.height) + padY * 2.0;
+    return CGSizeMake(MAX(48.0, w), MAX(28.0, h));
+}
+
+- (CGFloat)computeSubtreeSize:(AINoteMindMapNode *)node {
+    CGSize sz = [self measureNode:node];
+    node.frame = CGRectMake(0, 0, sz.width, sz.height);
+    if (node.collapsed || node.children.count == 0) {
+        node.subtreeHeight = sz.height;
+        return node.subtreeHeight;
+    }
+    CGFloat childrenTotal = 0;
+    for (NSUInteger i = 0; i < node.children.count; i++) {
+        childrenTotal += [self computeSubtreeSize:node.children[i]];
+        if (i + 1 < node.children.count) {
+            childrenTotal += kMMVerticalGap;
+        }
+    }
+    node.subtreeHeight = MAX(sz.height, childrenTotal);
+    return node.subtreeHeight;
+}
+
+- (CGFloat)assignPositions:(AINoteMindMapNode *)node originX:(CGFloat)x topY:(CGFloat)topY {
+    CGFloat nodeY = topY + (node.subtreeHeight - node.frame.size.height) / 2.0;
+    node.frame = CGRectMake(x, nodeY, node.frame.size.width, node.frame.size.height);
+    node.hasToggle = (node.children.count > 0);
+    node.toggleCenter = CGPointMake(CGRectGetMaxX(node.frame) + 7.0,
+                                    node.depth == 0 ? CGRectGetMidY(node.frame) : CGRectGetMaxY(node.frame));
+
+    CGFloat maxX = CGRectGetMaxX(node.frame) + (node.hasToggle ? 18.0 : 0.0);
+    if (!node.collapsed && node.children.count > 0) {
+        CGFloat childX = CGRectGetMaxX(node.frame) + kMMHorizontalGap;
+        CGFloat childrenHeight = 0;
+        for (NSUInteger i = 0; i < node.children.count; i++) {
+            childrenHeight += node.children[i].subtreeHeight;
+            if (i + 1 < node.children.count) {
+                childrenHeight += kMMVerticalGap;
+            }
+        }
+        CGFloat curY = topY + (node.subtreeHeight - childrenHeight) / 2.0;
+        for (AINoteMindMapNode *child in node.children) {
+            CGFloat childMaxX = [self assignPositions:child originX:childX topY:curY];
+            maxX = MAX(maxX, childMaxX);
+            curY += child.subtreeHeight + kMMVerticalGap;
+        }
+    }
+    return maxX;
+}
+
+- (CGSize)relayoutTree {
+    if (!self.rootNode) {
+        return CGSizeMake(320, 260);
+    }
+    CGFloat totalH = [self computeSubtreeSize:self.rootNode];
+    CGFloat maxX = [self assignPositions:self.rootNode originX:kMMMargin topY:kMMMargin];
+    CGSize size = CGSizeMake(ceil(maxX + kMMMargin), ceil(totalH + kMMMargin * 2.0));
+    if (CGAffineTransformIsIdentity(self.transform)) {
+        self.frame = CGRectMake(0, 0, size.width, size.height);
+    } else {
+        self.bounds = CGRectMake(0, 0, size.width, size.height);
+        self.center = CGPointMake(size.width * self.transform.a * 0.5, size.height * self.transform.d * 0.5);
+    }
+    [self setNeedsDisplay];
+    return size;
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (!ctx || !self.rootNode) { return; }
+    [[UIColor whiteColor] setFill];
+    CGContextFillRect(ctx, rect);
+    [self drawEdgesFromNode:self.rootNode context:ctx];
+    [self drawNode:self.rootNode context:ctx];
+}
+
+- (void)drawEdgesFromNode:(AINoteMindMapNode *)node context:(CGContextRef)ctx {
+    if (node.collapsed || node.children.count == 0) { return; }
+    CGFloat startX = CGRectGetMaxX(node.frame);
+    CGFloat startY = (node.depth == 0) ? CGRectGetMidY(node.frame) : CGRectGetMaxY(node.frame);
+
+    for (AINoteMindMapNode *child in node.children) {
+        UIColor *branchColor = AINoteMindMapBranchColor(child.branchIndex);
+        CGFloat endX = CGRectGetMinX(child.frame);
+        CGFloat endY = CGRectGetMaxY(child.frame);
+        CGFloat cpOffset = (endX - startX) * 0.5;
+
+        CGContextSaveGState(ctx);
+        CGContextSetStrokeColorWithColor(ctx, branchColor.CGColor);
+        CGContextSetLineWidth(ctx, node.depth == 0 ? 2.2 : 1.6);
+        CGContextSetLineCap(ctx, kCGLineCapRound);
+        CGContextMoveToPoint(ctx, startX, startY);
+        CGContextAddCurveToPoint(ctx,
+                                 startX + cpOffset, startY,
+                                 endX - cpOffset, endY,
+                                 endX, endY);
+        CGContextStrokePath(ctx);
+        CGContextRestoreGState(ctx);
+
+        [self drawEdgesFromNode:child context:ctx];
+    }
+}
+
+- (void)drawNode:(AINoteMindMapNode *)node context:(CGContextRef)ctx {
+    UIColor *color = (node.depth == 0)
+        ? [UIColor colorWithRed:0x2D/255.0 green:0x73/255.0 blue:0xF5/255.0 alpha:1.0]
+        : AINoteMindMapBranchColor(node.branchIndex);
+
+    if (node.depth == 0) {
+        UIBezierPath *pill = [UIBezierPath bezierPathWithRoundedRect:node.frame cornerRadius:10.0];
+        [[UIColor colorWithRed:0xEF/255.0 green:0xF5/255.0 blue:0xFF/255.0 alpha:1.0] setFill];
+        [pill fill];
+        [color setStroke];
+        pill.lineWidth = 1.6;
+        [pill stroke];
+    } else {
+        CGContextSaveGState(ctx);
+        CGContextSetStrokeColorWithColor(ctx, color.CGColor);
+        CGContextSetLineWidth(ctx, node.depth == 1 ? 2.0 : 1.5);
+        CGContextMoveToPoint(ctx, CGRectGetMinX(node.frame), CGRectGetMaxY(node.frame));
+        CGContextAddLineToPoint(ctx, CGRectGetMaxX(node.frame), CGRectGetMaxY(node.frame));
+        CGContextStrokePath(ctx);
+        CGContextRestoreGState(ctx);
+    }
+
+    UIFont *font = [self fontForNode:node];
+    UIColor *textColor = (node.depth == 0)
+        ? [UIColor colorWithRed:0x1E/255.0 green:0x3A/255.0 blue:0x8A/255.0 alpha:1.0]
+        : [UIColor colorWithRed:0x1F/255.0 green:0x29/255.0 blue:0x37/255.0 alpha:1.0];
+    CGFloat padX = (node.depth == 0) ? 14.0 : 8.0;
+    CGFloat padY = (node.depth == 0) ? 8.0 : 5.0;
+    CGRect textRect = CGRectInset(node.frame, padX, padY);
+    [node.title drawInRect:textRect withAttributes:@{
+        NSFontAttributeName: font,
+        NSForegroundColorAttributeName: textColor,
+    }];
+
+    if (node.hasToggle) {
+        CGFloat r = 6.0;
+        CGRect dotRect = CGRectMake(node.toggleCenter.x - r, node.toggleCenter.y - r, r * 2.0, r * 2.0);
+        UIBezierPath *dot = [UIBezierPath bezierPathWithOvalInRect:dotRect];
+        [(node.collapsed ? color : UIColor.whiteColor) setFill];
+        [dot fill];
+        [color setStroke];
+        dot.lineWidth = 1.4;
+        [dot stroke];
+
+        // Draw minus/plus sign
+        CGContextSaveGState(ctx);
+        CGContextSetStrokeColorWithColor(ctx, (node.collapsed ? UIColor.whiteColor : color).CGColor);
+        CGContextSetLineWidth(ctx, 1.3);
+        CGContextMoveToPoint(ctx, node.toggleCenter.x - 3.0, node.toggleCenter.y);
+        CGContextAddLineToPoint(ctx, node.toggleCenter.x + 3.0, node.toggleCenter.y);
+        if (node.collapsed) {
+            CGContextMoveToPoint(ctx, node.toggleCenter.x, node.toggleCenter.y - 3.0);
+            CGContextAddLineToPoint(ctx, node.toggleCenter.x, node.toggleCenter.y + 3.0);
+        }
+        CGContextStrokePath(ctx);
+        CGContextRestoreGState(ctx);
+    }
+
+    if (!node.collapsed) {
+        for (AINoteMindMapNode *child in node.children) {
+            [self drawNode:child context:ctx];
+        }
+    }
+}
+
+- (nullable AINoteMindMapNode *)hitTestToggle:(CGPoint)pt node:(AINoteMindMapNode *)node {
+    if (!node) { return nil; }
+    if (node.hasToggle) {
+        CGFloat dx = pt.x - node.toggleCenter.x;
+        CGFloat dy = pt.y - node.toggleCenter.y;
+        if (dx * dx + dy * dy <= 18.0 * 18.0) {
+            return node;
+        }
+    }
+    if (!node.collapsed) {
+        for (AINoteMindMapNode *child in node.children) {
+            AINoteMindMapNode *hit = [self hitTestToggle:pt node:child];
+            if (hit) { return hit; }
+        }
+    }
+    return nil;
+}
+
+- (void)handleCanvasTap:(UITapGestureRecognizer *)tap {
+    CGPoint pt = [tap locationInView:self];
+    AINoteMindMapNode *hit = [self hitTestToggle:pt node:self.rootNode];
+    if (!hit) { return; }
+    hit.collapsed = !hit.collapsed;
+    CGSize newSize = [self relayoutTree];
+    if (self.onTreeLayoutChanged) {
+        self.onTreeLayoutChanged(newSize);
+    }
+}
+
+@end
+
+@interface AINoteMindMapView : UIView <UIScrollViewDelegate>
+@property (nonatomic, strong) UIScrollView *scrollView;
+@property (nonatomic, strong) AINoteMindMapCanvasView *canvasView;
+@property (nonatomic, strong) UIButton *fitButton;
+@property (nonatomic, copy) NSString *renderedMarkdown;
+@property (nonatomic, copy) NSString *renderedTitle;
+@property (nonatomic, assign) BOOL needsInitialFit;
+- (void)updateWithSummaryMarkdown:(NSString *)markdown fallbackTitle:(nullable NSString *)title;
+@end
+
+@implementation AINoteMindMapView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = UIColor.whiteColor;
+        _scrollView = [[UIScrollView alloc] init];
+        _scrollView.backgroundColor = UIColor.whiteColor;
+        _scrollView.delegate = self;
+        _scrollView.minimumZoomScale = 0.25;
+        _scrollView.maximumZoomScale = 2.8;
+        _scrollView.bouncesZoom = YES;
+        _scrollView.showsHorizontalScrollIndicator = NO;
+        _scrollView.showsVerticalScrollIndicator = NO;
+        _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_scrollView];
+
+        _canvasView = [[AINoteMindMapCanvasView alloc] initWithFrame:CGRectMake(0, 0, 320, 260)];
+        __weak typeof(self) weakSelf = self;
+        _canvasView.onTreeLayoutChanged = ^(CGSize contentSize) {
+            CGFloat z = MAX(0.01, weakSelf.scrollView.zoomScale);
+            weakSelf.scrollView.contentSize = CGSizeMake(contentSize.width * z, contentSize.height * z);
+            [weakSelf centerCanvasIfSmaller];
+        };
+        [_scrollView addSubview:_canvasView];
+
+        _fitButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        _fitButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.95];
+        _fitButton.layer.cornerRadius = 18;
+        _fitButton.layer.borderWidth = 0.6;
+        _fitButton.layer.borderColor = [UIColor colorWithRed:0xE5/255.0 green:0xE7/255.0 blue:0xEB/255.0 alpha:1.0].CGColor;
+        _fitButton.layer.shadowColor = UIColor.blackColor.CGColor;
+        _fitButton.layer.shadowOpacity = 0.08;
+        _fitButton.layer.shadowOffset = CGSizeMake(0, 2);
+        _fitButton.layer.shadowRadius = 6;
+        UIImageSymbolConfiguration *fitCfg = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium];
+        [_fitButton setImage:[UIImage systemImageNamed:@"viewfinder" withConfiguration:fitCfg] forState:UIControlStateNormal];
+        _fitButton.tintColor = [UIColor colorWithRed:0x37/255.0 green:0x41/255.0 blue:0x51/255.0 alpha:1.0];
+        _fitButton.accessibilityLabel = @"适应屏幕";
+        [_fitButton addTarget:self action:@selector(fitTreeAnimated) forControlEvents:UIControlEventTouchUpInside];
+        _fitButton.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_fitButton];
+
+        UILabel *hintLbl = [[UILabel alloc] init];
+        hintLbl.text = @"双指缩放 · 点击圆点展开/收起";
+        hintLbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+        hintLbl.textColor = [UIColor colorWithRed:0x9C/255.0 green:0xA3/255.0 blue:0xAF/255.0 alpha:1.0];
+        hintLbl.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:hintLbl];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [_scrollView.topAnchor constraintEqualToAnchor:self.topAnchor],
+            [_scrollView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            [_scrollView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [_scrollView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+
+            [_fitButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-16],
+            [_fitButton.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-16],
+            [_fitButton.widthAnchor constraintEqualToConstant:36],
+            [_fitButton.heightAnchor constraintEqualToConstant:36],
+
+            [hintLbl.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16],
+            [hintLbl.centerYAnchor constraintEqualToAnchor:_fitButton.centerYAnchor],
+        ]];
+    }
+    return self;
+}
+
+- (void)updateWithSummaryMarkdown:(NSString *)markdown fallbackTitle:(nullable NSString *)title {
+    NSString *md = markdown ?: @"";
+    NSString *t = title ?: @"";
+    if ([self.renderedMarkdown isEqualToString:md] && [self.renderedTitle isEqualToString:t] && self.canvasView.rootNode) {
+        return;
+    }
+    self.renderedMarkdown = md;
+    self.renderedTitle = t;
+    self.scrollView.zoomScale = 1.0;
+    self.canvasView.rootNode = AINoteBuildMindMapTree(md, t);
+    CGSize contentSize = [self.canvasView relayoutTree];
+    self.scrollView.contentSize = contentSize;
+    self.needsInitialFit = YES;
+    [self setNeedsLayout];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (self.needsInitialFit && CGRectGetWidth(self.scrollView.bounds) > 40 && CGRectGetHeight(self.scrollView.bounds) > 40) {
+        self.needsInitialFit = NO;
+        [self fitTreeWithAnimated:NO];
+    }
+}
+
+- (void)fitTreeAnimated {
+    [self fitTreeWithAnimated:YES];
+}
+
+- (void)fitTreeWithAnimated:(BOOL)animated {
+    CGSize content = self.canvasView.bounds.size;
+    CGSize vp = self.scrollView.bounds.size;
+    if (content.width <= 0 || content.height <= 0 || vp.width <= 0 || vp.height <= 0) {
+        return;
+    }
+    CGFloat scaleX = (vp.width - 16.0) / content.width;
+    CGFloat scaleY = (vp.height - 48.0) / content.height;
+    CGFloat fitScale = MIN(1.0, MIN(scaleX, scaleY));
+    fitScale = MAX(0.25, fitScale);
+    self.scrollView.minimumZoomScale = MIN(0.25, fitScale * 0.7);
+    [self.scrollView setZoomScale:fitScale animated:animated];
+    [self centerCanvasIfSmaller];
+}
+
+- (void)centerCanvasIfSmaller {
+    CGSize boundsSize = self.scrollView.bounds.size;
+    CGSize contentSize = self.scrollView.contentSize;
+    CGFloat offsetX = MAX(0, (boundsSize.width - contentSize.width) * 0.5);
+    CGFloat offsetY = MAX(0, (boundsSize.height - contentSize.height) * 0.5);
+    self.scrollView.contentInset = UIEdgeInsetsMake(offsetY, offsetX, offsetY, offsetX);
+}
+
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
+    return self.canvasView;
+}
+
+- (void)scrollViewDidZoom:(UIScrollView *)scrollView {
+    [self centerCanvasIfSmaller];
+}
+
+@end
+
 #pragma mark - JSON / Markdown Parsing Helpers
 
 static id _Nullable AINoteParseJSONRecursive(NSString * _Nullable raw) {
@@ -603,6 +1194,9 @@ static BOOL AINoteIsTemporaryAudioPath(NSString * _Nullable path) {
 
 - (void)dealloc {
     [self stopPlayTimer];
+    self.audioPlayer.delegate = nil;
+    [self.audioPlayer stop];
+    self.audioPlayer = nil;
     [[ThingAudioDetectManagerNative sharedInstance] removeSyncListener:self];
     if (AINoteIsTemporaryAudioPath(self.safeAudioPath)) {
         [[ThingAudioShareManager sharedInstance] cleanupPlayableAudioSafePath:self.safeAudioPath
@@ -1214,9 +1808,7 @@ static BOOL AINoteIsTemporaryAudioPath(NSString * _Nullable path) {
                 item.title = t;
                 [chs addObject:item];
             }
-            if (chs.count > 0) {
-                self.chapters = chs;
-            }
+            self.chapters = chs;
         }
         [self renderChaptersCard];
         [self updateHeaderViewHeightIfNeeded];
@@ -1231,26 +1823,8 @@ static BOOL AINoteIsTemporaryAudioPath(NSString * _Nullable path) {
 }
 
 - (void)rebuildChapters {
-    if (self.chapters.count > 0) {
-        [self renderChaptersCard];
-        [self updateHeaderViewHeightIfNeeded];
-        return;
-    }
-    NSArray<AINoteParsedSegment *> *segs = [self activeSegments];
-    if (segs.count >= 4) {
-        NSMutableArray<AINoteChapterItem *> *chs = [NSMutableArray array];
-        NSUInteger targetCount = MIN(4, MAX(2, segs.count / 3));
-        NSUInteger step = MAX(1, segs.count / targetCount);
-        for (NSUInteger i = 0; i < segs.count && chs.count < targetCount; i += step) {
-            AINoteParsedSegment *s = segs[i];
-            if (s.text.length == 0) { continue; }
-            AINoteChapterItem *ch = [[AINoteChapterItem alloc] init];
-            ch.startMs = s.startMs;
-            ch.title = s.text.length > 36 ? [[s.text substringToIndex:36] stringByAppendingString:@"…"] : s.text;
-            [chs addObject:ch];
-        }
-        self.chapters = chs;
-    }
+    // Only render chapters that came from summary outline JSON;
+    // never fabricate fake chapters/mind-map nodes from raw transcript segments.
     [self renderChaptersCard];
     [self updateHeaderViewHeightIfNeeded];
 }
@@ -1405,6 +1979,10 @@ static BOOL AINoteIsTemporaryAudioPath(NSString * _Nullable path) {
 }
 
 - (void)initPlayerWithURL:(NSURL *)url {
+    [self stopPlayTimer];
+    self.audioPlayer.delegate = nil;
+    [self.audioPlayer stop];
+    self.audioPlayer = nil;
     NSError *err = nil;
     AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:&err];
     if (!player || err) {
@@ -1909,6 +2487,17 @@ static BOOL AINoteIsTemporaryAudioPath(NSString * _Nullable path) {
     return [NSString stringWithFormat:@"%02lld:%02lld:%02lld", s / 3600, (s % 3600) / 60, s % 60];
 }
 
+- (BOOL)hasMindMapContent {
+    if (self.summaryMarkdownText.length == 0) {
+        return NO;
+    }
+    if (self.file && self.file.summary != 3 && self.file.summary != 0) {
+        // Only show mind map once summary is completed (or legacy summary=0 with existing content).
+        return NO;
+    }
+    return (AINoteBuildMindMapTree(self.summaryMarkdownText, self.file.name) != nil);
+}
+
 - (BOOL)isCurrentTabEmpty {
     if (self.currentTab == AINoteDetailTabTranscript) {
         return ([self activeSegments].count == 0 && self.plainTranscriptFallback.length == 0);
@@ -1916,7 +2505,7 @@ static BOOL AINoteIsTemporaryAudioPath(NSString * _Nullable path) {
     if (self.currentTab == AINoteDetailTabSummary) {
         return (self.summaryMarkdownText.length == 0 && self.actionItems.count == 0);
     }
-    return (self.chapters.count == 0);
+    return ![self hasMindMapContent];
 }
 
 #pragma mark - UITableViewDataSource / Delegate
@@ -1939,7 +2528,7 @@ static BOOL AINoteIsTemporaryAudioPath(NSString * _Nullable path) {
     if (self.currentTab == AINoteDetailTabSummary) {
         return (section == 0) ? 1 : (NSInteger)self.actionItems.count;
     }
-    return (NSInteger)self.chapters.count;
+    return 1;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -1974,19 +2563,47 @@ static BOOL AINoteIsTemporaryAudioPath(NSString * _Nullable path) {
         __weak typeof(self) weakSelf = self;
         if (self.currentTab == AINoteDetailTabTranscript) {
             emptyView.messageLabel.text = @"将录音内容转写为文字";
+            emptyView.generateButton.hidden = NO;
+            [emptyView.generateButton setTitle:@"生成" forState:UIControlStateNormal];
             emptyView.onGenerateTap = ^{
                 [weakSelf presentGenerateSheetWithTemplateStep:NO taskType:0];
             };
         } else if (self.currentTab == AINoteDetailTabSummary) {
             emptyView.messageLabel.text = @"将转写内容生成总结";
+            emptyView.generateButton.hidden = NO;
+            [emptyView.generateButton setTitle:@"生成" forState:UIControlStateNormal];
             emptyView.onGenerateTap = ^{
                 [weakSelf presentGenerateSheetWithTemplateStep:NO taskType:1];
             };
         } else {
-            emptyView.messageLabel.text = @"将总结内容生成思维导图";
-            emptyView.onGenerateTap = ^{
-                [weakSelf presentGenerateSheetWithTemplateStep:YES taskType:1];
-            };
+            int summaryStatus = self.file ? self.file.summary : 1;
+            int transferStatus = self.file ? self.file.transfer : 0;
+            if (summaryStatus == 2 || transferStatus == 1) {
+                emptyView.messageLabel.text = @"正在生成思维导图…";
+                emptyView.generateButton.hidden = YES;
+                emptyView.onGenerateTap = nil;
+            } else if (summaryStatus == 4) {
+                emptyView.messageLabel.text = @"生成思维导图失败请重试";
+                emptyView.generateButton.hidden = NO;
+                [emptyView.generateButton setTitle:@"重新生成" forState:UIControlStateNormal];
+                emptyView.onGenerateTap = ^{
+                    [weakSelf presentGenerateSheetWithTemplateStep:YES taskType:1];
+                };
+            } else if (summaryStatus == 3 && self.summaryMarkdownText.length == 0) {
+                emptyView.messageLabel.text = @"思维导图内容为空，请重新总结";
+                emptyView.generateButton.hidden = NO;
+                [emptyView.generateButton setTitle:@"重新总结" forState:UIControlStateNormal];
+                emptyView.onGenerateTap = ^{
+                    [weakSelf presentGenerateSheetWithTemplateStep:YES taskType:1];
+                };
+            } else {
+                emptyView.messageLabel.text = @"将总结内容生成思维导图";
+                emptyView.generateButton.hidden = NO;
+                [emptyView.generateButton setTitle:@"生成" forState:UIControlStateNormal];
+                emptyView.onGenerateTap = ^{
+                    [weakSelf presentGenerateSheetWithTemplateStep:YES taskType:1];
+                };
+            }
         }
         return emptyCell;
     }
@@ -2033,22 +2650,31 @@ static BOOL AINoteIsTemporaryAudioPath(NSString * _Nullable path) {
     }
 
     if (self.currentTab == AINoteDetailTabMindMap) {
-        UITableViewCell *nodeCell = [tableView dequeueReusableCellWithIdentifier:@"MindMapNodeCell"];
-        if (!nodeCell) {
-            nodeCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"MindMapNodeCell"];
-            nodeCell.backgroundColor = UIColor.whiteColor;
-            nodeCell.selectionStyle = UITableViewCellSelectionStyleNone;
-            nodeCell.textLabel.numberOfLines = 0;
-            nodeCell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-            nodeCell.detailTextLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.5 weight:UIFontWeightRegular];
-            nodeCell.detailTextLabel.textColor = [UIColor colorWithRed:0x2D/255.0 green:0x73/255.0 blue:0xF5/255.0 alpha:1.0];
+        UITableViewCell *mapCell = [tableView dequeueReusableCellWithIdentifier:@"MindMapCanvasCell"];
+        AINoteMindMapView *mapView = nil;
+        if (!mapCell) {
+            mapCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"MindMapCanvasCell"];
+            mapCell.backgroundColor = UIColor.whiteColor;
+            mapCell.selectionStyle = UITableViewCellSelectionStyleNone;
+            mapView = [[AINoteMindMapView alloc] init];
+            mapView.tag = 9002;
+            mapView.translatesAutoresizingMaskIntoConstraints = NO;
+            [mapCell.contentView addSubview:mapView];
+            CGFloat mapH = MAX(420.0, CGRectGetHeight(self.view.bounds) - 240.0);
+            NSLayoutConstraint *heightConstraint = [mapView.heightAnchor constraintEqualToConstant:mapH];
+            heightConstraint.priority = UILayoutPriorityDefaultHigh;
+            [NSLayoutConstraint activateConstraints:@[
+                [mapView.topAnchor constraintEqualToAnchor:mapCell.contentView.topAnchor],
+                [mapView.bottomAnchor constraintEqualToAnchor:mapCell.contentView.bottomAnchor],
+                [mapView.leadingAnchor constraintEqualToAnchor:mapCell.contentView.leadingAnchor],
+                [mapView.trailingAnchor constraintEqualToAnchor:mapCell.contentView.trailingAnchor],
+                heightConstraint,
+            ]];
+        } else {
+            mapView = [mapCell.contentView viewWithTag:9002];
         }
-        AINoteChapterItem *ch = self.chapters[indexPath.row];
-        nodeCell.imageView.image = [UIImage systemImageNamed:@"circle.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:8]];
-        nodeCell.imageView.tintColor = [AINoteTheme speakerColorForIndex:indexPath.row];
-        nodeCell.textLabel.text = ch.title;
-        nodeCell.detailTextLabel.text = [self formatChapterTimestampMs:ch.startMs];
-        return nodeCell;
+        [mapView updateWithSummaryMarkdown:self.summaryMarkdownText fallbackTitle:self.file.name];
+        return mapCell;
     }
 
     // Rendered Markdown Summary or Plain Transcript fallback
@@ -2071,8 +2697,6 @@ static BOOL AINoteIsTemporaryAudioPath(NSString * _Nullable path) {
     if ([self isCurrentTabEmpty]) { return; }
     if (self.currentTab == AINoteDetailTabTranscript && [self activeSegments].count > 0) {
         [self presentEditTranscriptDialogAtIndex:indexPath.row];
-    } else if (self.currentTab == AINoteDetailTabMindMap && indexPath.row < (NSInteger)self.chapters.count) {
-        [self seekAudioToMs:self.chapters[indexPath.row].startMs];
     } else if (self.currentTab == AINoteDetailTabSummary && indexPath.section == 1) {
         ThingAudioActionItem *item = self.actionItems[indexPath.row];
         ThingAudioActionItemTaskStatus next = (item.taskStatus == ThingAudioActionItemTaskStatusCompleted)
