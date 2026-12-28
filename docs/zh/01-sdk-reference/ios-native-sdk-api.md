@@ -254,11 +254,11 @@ typedef NS_ENUM(NSInteger, ThingAudioSourceType) {
 | --- | --- |
 | `-queryPermissionStatusForType:` | 同步查询系统权限状态（不触发弹窗） |
 | `-requestPermissionForType:completion:` | 申请指定系统权限并主线程返回最新状态 |
-| `-queryAIAgreementStatusForType:completion:` | 查询协议状态（`tuya.m.app.child.protocol.record` v1.0） |
+| `-queryAIAgreementStatusForType:completion:` | 查询协议状态（`thing.m.app.child.protocol.record` v1.0） |
 | `-queryAIAgreementStatusForType:protocolParams:completion:` | 支持传入自定义协议参数查询 |
-| `-requestAIAgreementForType:completion:` | 提交同意协议（`tuya.m.app.child.protocol.agree` v1.0） |
+| `-requestAIAgreementForType:completion:` | 提交同意协议（`thing.m.app.child.protocol.agree` v1.0） |
 | `-requestAIAgreementForType:protocolParams:completion:` | 支持传入自定义协议参数提交 |
-| `-getPrivacyAgreementWithParams:success:failure:` | 获取隐私/服务协议 URL（`tuya.m.app.smart.privacy.setting` v1.0） |
+| `-getPrivacyAgreementWithParams:success:failure:` | 获取隐私/服务协议 URL（`thing.m.app.smart.privacy.setting` v1.0） |
 | `-getDeviceCapabilitiesForDeviceId:success:failure:` | 查询设备能力（在线、蓝牙、BLE/Wi-Fi/AP 传输、录音、通话翻译、TTS、configMetas）；传 `@"PHONE"` 自动返回 App 源能力 |
 | `-checkAvailabilityWithRequest:completion:` | 组合预检（登录、权限、AI 协议、设备能力、账户权益），返回 `ThingAudioAvailabilityResult` 与最高优先级 `suggestedAction` |
 
@@ -308,7 +308,7 @@ req.checkBenefit = YES;
 | `-getFirstGiftInfoWithSuccess:failure:` | `m.wearable.audio.first.gift` v1.0 | `ThingAudioFirstGiftInfo` |
 | `-getUsageDetailsWithOwnerId:offset:limit:success:failure:` | `m.wearable.audio.purchase.order` v3.0 | `NSArray<ThingAudioUsageDetailItem *>` |
 | `-getPointsRulesWithLanguage:success:failure:` | `m.wearable.audio.points.rule.get` v1.0 | `NSArray<ThingAudioPointsRuleItem *>` |
-| `-getUserQuotaDetailWithSuccess:failure:` | `m.life.app.ai.quota.detail` v2.0 | `ThingAudioUserQuotaDetail`（HeyTuya 统一积分） |
+| `-getUserQuotaDetailWithSuccess:failure:` | `m.life.app.ai.quota.detail` v2.0 | `ThingAudioUserQuotaDetail`（HeyThing 统一积分） |
 | `-getUsageStatisticsWithSuccess:failure:` | `m.wearable.user.statistics.overview` v1.0 | `ThingAudioUsageStatistics` |
 | `-addListener:` / `-removeListener:` | 内存弱引用监听 | `ThingAudioBenefitsManagerDelegate` |
 
@@ -316,7 +316,7 @@ req.checkBenefit = YES;
 
 ### 5.2 关键数据模型
 
-- **`ThingAudioBenefitCard`**：`cardType`（`minutes`/`points`）、`type`（`usage`/`day`/`day_locked`/`usage_locked`）、`scope`（`mall`/`device`/`heyTuya`）、`vasType`（`cycle`/`single`）、`subscriptionPeriod`（`year`/`month`）、`total` / `used` / `left`、`timeType`（`expire`/`renew`/`refresh`）、`timeValue`（`-1` 永久）、`subscription`、`deviceName`；提供快捷方法 `-isPointsCard`、`-isMinutesCard`、`-isUnlimitedLifetime`、`-isExpired`。
+- **`ThingAudioBenefitCard`**：`cardType`（`minutes`/`points`）、`type`（`usage`/`day`/`day_locked`/`usage_locked`）、`scope`（`mall`/`device`/`heyThing`）、`vasType`（`cycle`/`single`）、`subscriptionPeriod`（`year`/`month`）、`total` / `used` / `left`、`timeType`（`expire`/`renew`/`refresh`）、`timeValue`（`-1` 永久）、`subscription`、`deviceName`；提供快捷方法 `-isPointsCard`、`-isMinutesCard`、`-isUnlimitedLifetime`、`-isExpired`。
 - **`ThingAudioUsageDetailItem`**：`purchaseTime`（毫秒）、`bizType`（`transcribe`/`summary`/`realtime_translate`/`text_translate`）、`deductType`（`minutes`/`points`）、`amount`（积分=点数；分钟=秒）。
 
 ---
@@ -349,8 +349,8 @@ req.checkBenefit = YES;
 | `-getRecommendedSummaryTemplatesWithSuccess:failure:` | `m.wearable.summary.template.recommend.list.get` v1.0 |
 | `-getSummaryTemplatesByCategory:success:failure:` | `m.wearable.summary.template.list.by.category.get` v1.0（分页） |
 | `-getAgentConfigurationWithObjectId:success:failure:` | `m.wearable.audio.agent.channel` v1.0（`objectId` 必传） |
-| `-getFeatureConfigurationWithAppChannel:success:failure:` | `m.wearable.app.popup.switch.config.get` v1.0（`appChannel` 必传） |
-| `-getDeviceConfigurationWithParams:success:failure:` | `tuya.m.product.ext.prop.batch.get` v1.0 |
+| `-getFeatureConfigurationWithAppChannel:success:failure:` | `m.wearable.app.popup.switch.config.get` v1.0（`appChannel` 必传；匿名化说明：`ThingAudioFeatureConfiguration.heyThingPoints`） |
+| `-getDeviceConfigurationWithParams:success:failure:` | `thing.m.product.ext.prop.batch.get` v1.0 |
 | `-getMindMapConfigurationWithSuccess:failure:` | `m.wearable.mindmap.footer.config` v1.0 |
 | `-recordingConfigForScene:deviceId:sourceLanguage:targetLanguage:` | 同步工厂方法，自动装配 `recordType`、`businessType`、`audioSource`、`audio3AConfig`、`ttsConfig` 等 |
 
@@ -520,7 +520,7 @@ req.checkBenefit = YES;
 | `-getRecommendedProductCodesWithAppChannel:position:success:failure:` | `m.wearable.product.recommendation.list` v1.0 |
 | `-getRecommendedProductsWithRequest:success:failure:` | `m.ecm.brand.c.commodity.recommended.list` v1.0 |
 | `-getCredentialsWithCatalogCode:success:failure:` | `m.ecm.mall.c.vas.credential.list` v1.0 |
-| `-getOrdersWithRequest:success:failure:` | `tuya.mall.app.order.list` v1.0 |
+| `-getOrdersWithRequest:success:failure:` | `thing.mall.app.order.list` v1.0 |
 | `-getPurchaseEntryWithProduct:request:success:failure:` | 纯本地构造携带调用方绑定信息的购买入口描述符 `ThingAudioPurchaseEntry` |
 
 ---
@@ -646,6 +646,8 @@ req.checkBenefit = YES;
 | `-operateRecordingFloat:success:failure:` | 显示或隐藏原生录音悬浮窗 |
 | `-getQuickEntryListWithSuccess:failure:` | 查询小组件/快捷方式/控制中心入口状态 |
 | `-setQuickEntryEnabled:success:failure:` | 启用或禁用指定快捷入口 |
+
+> **电话录音（`ThingAudioRecordTypeCall`）接入说明**：需确认设备为 `pro_version`（`configMetas[@"tyabiw4jrd"]`）、具备录音能力（`configMetas[@"tyabim4spe"] == 1`）、实时在线（`ThingSmartDevice.deviceModel.isOnline`）且经典蓝牙已连接（`-getEarPhoneBTConnectedStatus:`）；`audioSource` 传 `ThingEarPhonePro16KStereo`（`21`），建议同时传入 `agentId`（通过 `m.wearable.audio.agent.channel` v1.0 获取）。双声道回调中 `channel == 0` 为对方、`channel == 1` 为自己；若录音中收到运行时错误（如 `10061 DeviceError`），应立即暂停当前录音任务。
 
 ### 14.7 文本翻译与翻译历史（5 方法）
 

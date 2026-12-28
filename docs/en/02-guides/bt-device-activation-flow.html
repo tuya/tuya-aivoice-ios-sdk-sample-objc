@@ -143,6 +143,52 @@ params.mac        = btModel.mac;
     }];</code></pre></div>
 <h2 id="5-class-method-quick-reference">5. Class &amp; Method Quick Reference<a class="heading-anchor" href="#5-class-method-quick-reference" aria-label="Link to this section">#</a></h2>
 <div class="table-wrap"><table><thead><tr><th>Class</th><th>Method</th><th>Purpose</th></tr></thead><tbody><tr><td><code>ThingSmartBTService</code></td><td><code>+shareInstance</code></td><td>Singleton instance</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-getConnectedBluetoothDevices</code></td><td>List system-connected BT devices</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-activeBTDeviceWithoutUUIDParams:success:failure:</code></td><td>Activate unauthorized BT device</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-updateBTName:devId:success:failure:</code></td><td>Update Bluetooth name (optional)</td></tr><tr><td><code>ThingSmartBTActiveWithoutUUIDParam</code></td><td>Param model</td><td>Activation parameters</td></tr><tr><td><code>ThingSmartBTModel</code></td><td>Data model</td><td>Connected BT device info</td></tr></tbody></table></div>
+<h2 id="6-auto-fetching-entry-version-earphone-productkey">6. Auto-Fetching Entry-Version Earphone <code>productKey</code><a class="heading-anchor" href="#6-auto-fetching-entry-version-earphone-productkey" aria-label="Link to this section">#</a></h2>
+<p>Before activating an entry-version Bluetooth earphone, you can fetch the activatable <code>productKey</code> from the cloud (<code>BizBundleDemo</code> falls back to default PID <code>hztiq4li</code> when unavailable):</p>
+<ul><li>Cloud API: <code>m.thing.product.activatable.get</code> (version <code>1.0</code>)</li><li>Demo entry: <strong>Mine → Devices &amp; Family → Bluetooth Earphone Activation (Entry)</strong></li></ul>
+<h2 id="7-active-ble-reconnect-live-online-status">7. Active BLE Reconnect &amp; Live Online Status<a class="heading-anchor" href="#7-active-ble-reconnect-live-online-status" aria-label="Link to this section">#</a></h2>
+<h3 id="71-reconnect-a-specific-ble-device">7.1 Reconnect a Specific BLE Device<a class="heading-anchor" href="#71-reconnect-a-specific-ble-device" aria-label="Link to this section">#</a></h3>
+<p>Use <code>ThingSmartBLEManager</code> (<code>&lt;ThingSmartBLEKit/ThingSmartBLEKit.h&gt;</code>) to initiate reconnection. Verify <code>isPoweredOn == YES</code> and <code>device.uuid.length &gt; 0</code> first:</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">ThingSmartBLEManager *bleManager = [ThingSmartBLEManager sharedInstance];
+if (bleManager.isPoweredOn &amp;&amp; device.uuid.length &gt; 0) {
+    [bleManager startListening:NO];
+    [bleManager connectBLEWithDeviceId:device.devId
+                                  uuid:device.uuid
+                               success:^{
+        NSLog(@&quot;Reconnect succeeded: %@&quot;, device.devId);
+    } failure:^(NSError *error) {
+        NSLog(@&quot;Reconnect failed: %@&quot;, error);
+    }];
+}</code></pre></div>
+<h3 id="72-scan-reconnect-nearby-activated-devices">7.2 Scan &amp; Reconnect Nearby Activated Devices<a class="heading-anchor" href="#72-scan-reconnect-nearby-activated-devices" aria-label="Link to this section">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">[[ThingSmartBLEManager sharedInstance] scanActivatedDeviceWithTimeInterval:12.0
+                                                               scanHandler:^(NSString *devId) {
+    NSLog(@&quot;Found activated device: %@&quot;, devId);
+} finishHandler:^{
+    NSLog(@&quot;Scan finished&quot;);
+}];</code></pre></div>
+<h3 id="73-cloud-refresh-live-online-status">7.3 Cloud Refresh &amp; Live Online Status<a class="heading-anchor" href="#73-cloud-refresh-live-online-status" aria-label="Link to this section">#</a></h3>
+<ul><li><strong>Manual refresh must query the cloud</strong>: call <code>[home getHomeDataWithSuccess:failure:]</code> instead of only reading the cached <code>home.deviceList</code>.</li><li><strong>Live online state</strong>: read <code>[ThingSmartDevice deviceWithDeviceId:devId].deviceModel.isOnline</code> directly rather than stale snapshots captured in <code>viewDidLoad</code>.</li><li><strong>Entry-version classic BT flag</strong>: check <code>(device.onlineType &amp; ThingSmartDeviceOnlineTypeSysBT) != 0</code> when needed.</li></ul>
+<h2 id="8-device-category-metadata-configmetas">8. Device Category Metadata (<code>configMetas</code>)<a class="heading-anchor" href="#8-device-category-metadata-configmetas" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Meta Key</th><th>Format / Example</th><th>Meaning</th></tr></thead><tbody><tr><td><code>tyabiw4jrd</code></td><td>JSON <code>{&quot;product_type&quot;:&quot;pro_version&quot;}</code></td><td>Product type: <code>pro_version</code> (Pro earbuds), <code>entry_version</code> (Entry earbuds), <code>os_buds</code> / <code>os buds</code> (AI earbuds), <code>card</code> (Recorder card), <code>glasses</code>, <code>phone</code></td></tr><tr><td><code>tyabim4spe</code></td><td><code>1</code></td><td>Recording capability flag</td></tr><tr><td><code>tyabiw4r8f</code></td><td>JSON <code>{&quot;audio_code_format&quot;:&quot;opus_celt&quot;}</code></td><td>Controls <code>ttsEncode</code> (<code>opus_celt</code>: <code>config.ttsEncode = 1</code>, <code>ttsConfig.encode = 2</code>)</td></tr></tbody></table></div>
+<h2 id="9-opening-the-device-mini-app-panel">9. Opening the Device Mini-App Panel<a class="heading-anchor" href="#9-opening-the-device-mini-app-panel" aria-label="Link to this section">#</a></h2>
+<p>When a user taps a device row in the device list, resolve <code>ThingPanelProtocol</code> via <code>ThingSmartBizCore</code>:</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="Copy">Copy</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartBizCore/ThingSmartBizCore.h&gt;
+#import &lt;ThingModuleServices/ThingPanelProtocol.h&gt;
+
+ThingSmartDeviceModel *targetModel = [ThingSmartDevice deviceWithDeviceId:device.devId].deviceModel ?: device;
+id&lt;ThingPanelProtocol&gt; impl = [[ThingSmartBizCore sharedInstance] serviceOfProtocol:@protocol(ThingPanelProtocol)];
+if (impl) {
+    [impl gotoPanelViewControllerWithDevice:targetModel
+                                      group:nil
+                               initialProps:nil
+                               contextProps:nil
+                                 completion:^(NSError * _Nullable error) {
+        if (error) {
+            NSLog(@&quot;Failed to open device panel: %@&quot;, error);
+        }
+    }];
+}</code></pre></div>
       </article>
 
       <div class="prev-next">
@@ -155,7 +201,7 @@ params.mac        = btModel.mac;
         <span>Source: <code>en/02-guides/bt-device-activation-flow.md</code> · <a href="./bt-device-activation-flow.md">Open Markdown</a> · <a href="../../zh/02-guides/bt-device-activation-flow.html">中文</a></span>
       </footer>
     </main>
-    <nav class="toc" aria-label="On This Page"><div class="toc-title">On This Page</div><ul class="toc-list"><li><a href="#1-header-imports">1. Header Imports</a></li><li><a href="#2-step-1-query-connected-bt-devices">2. Step 1: Query Connected BT Devices</a></li><li><a href="#3-step-2-activate-an-unauthorized-bt-device">3. Step 2: Activate an Unauthorized BT Device</a></li><li class="toc-h3"><a href="#31-build-activation-parameters">3.1 Build Activation Parameters</a></li><li class="toc-h3"><a href="#32-invoke-activation">3.2 Invoke Activation</a></li><li><a href="#4-complete-example">4. Complete Example</a></li><li><a href="#5-class-method-quick-reference">5. Class &amp;amp; Method Quick Reference</a></li></ul></nav>
+    <nav class="toc" aria-label="On This Page"><div class="toc-title">On This Page</div><ul class="toc-list"><li><a href="#1-header-imports">1. Header Imports</a></li><li><a href="#2-step-1-query-connected-bt-devices">2. Step 1: Query Connected BT Devices</a></li><li><a href="#3-step-2-activate-an-unauthorized-bt-device">3. Step 2: Activate an Unauthorized BT Device</a></li><li class="toc-h3"><a href="#31-build-activation-parameters">3.1 Build Activation Parameters</a></li><li class="toc-h3"><a href="#32-invoke-activation">3.2 Invoke Activation</a></li><li><a href="#4-complete-example">4. Complete Example</a></li><li><a href="#5-class-method-quick-reference">5. Class &amp;amp; Method Quick Reference</a></li><li><a href="#6-auto-fetching-entry-version-earphone-productkey">6. Auto-Fetching Entry-Version Earphone productKey</a></li><li><a href="#7-active-ble-reconnect-live-online-status">7. Active BLE Reconnect &amp;amp; Live Online Status</a></li><li class="toc-h3"><a href="#71-reconnect-a-specific-ble-device">7.1 Reconnect a Specific BLE Device</a></li><li class="toc-h3"><a href="#72-scan-reconnect-nearby-activated-devices">7.2 Scan &amp;amp; Reconnect Nearby Activated Devices</a></li><li class="toc-h3"><a href="#73-cloud-refresh-live-online-status">7.3 Cloud Refresh &amp;amp; Live Online Status</a></li><li><a href="#8-device-category-metadata-configmetas">8. Device Category Metadata (configMetas)</a></li><li><a href="#9-opening-the-device-mini-app-panel">9. Opening the Device Mini-App Panel</a></li></ul></nav>
   </div>
 
   <script src="../../assets/docs.js"></script>

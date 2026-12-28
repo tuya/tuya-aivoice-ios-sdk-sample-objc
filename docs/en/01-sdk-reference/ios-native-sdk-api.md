@@ -254,11 +254,11 @@ Provides side-effect-free OS permission checks, AI/privacy agreement handling, d
 | --- | --- |
 | `-queryPermissionStatusForType:` | Synchronously reads permission status without prompting |
 | `-requestPermissionForType:completion:` | Requests OS permission and returns updated status on main thread |
-| `-queryAIAgreementStatusForType:completion:` | Queries agreement status (`tuya.m.app.child.protocol.record` v1.0) |
+| `-queryAIAgreementStatusForType:completion:` | Queries agreement status (`thing.m.app.child.protocol.record` v1.0) |
 | `-queryAIAgreementStatusForType:protocolParams:completion:` | Supports custom protocol parameters |
-| `-requestAIAgreementForType:completion:` | Records agreement acceptance (`tuya.m.app.child.protocol.agree` v1.0) |
+| `-requestAIAgreementForType:completion:` | Records agreement acceptance (`thing.m.app.child.protocol.agree` v1.0) |
 | `-requestAIAgreementForType:protocolParams:completion:` | Supports custom protocol parameters |
-| `-getPrivacyAgreementWithParams:success:failure:` | Fetches privacy / terms URLs (`tuya.m.app.smart.privacy.setting` v1.0) |
+| `-getPrivacyAgreementWithParams:success:failure:` | Fetches privacy / terms URLs (`thing.m.app.smart.privacy.setting` v1.0) |
 | `-getDeviceCapabilitiesForDeviceId:success:failure:` | Queries online/BT state, BLE/Wi-Fi/AP transfer, recording, call translate, TTS, and `configMetas` (`@"PHONE"` returns app-source capabilities) |
 | `-checkAvailabilityWithRequest:completion:` | Composite pre-flight check across login, permissions, agreements, device capability, and quota; returns `ThingAudioAvailabilityResult` with prioritized `suggestedAction` |
 
@@ -308,7 +308,7 @@ Modeled directly on **Account Detail V4.0 + Purchase Order V3.0**, supporting **
 | `-getFirstGiftInfoWithSuccess:failure:` | `m.wearable.audio.first.gift` v1.0 | `ThingAudioFirstGiftInfo` |
 | `-getUsageDetailsWithOwnerId:offset:limit:success:failure:` | `m.wearable.audio.purchase.order` v3.0 | `NSArray<ThingAudioUsageDetailItem *>` |
 | `-getPointsRulesWithLanguage:success:failure:` | `m.wearable.audio.points.rule.get` v1.0 | `NSArray<ThingAudioPointsRuleItem *>` |
-| `-getUserQuotaDetailWithSuccess:failure:` | `m.life.app.ai.quota.detail` v2.0 | `ThingAudioUserQuotaDetail` (HeyTuya unified points) |
+| `-getUserQuotaDetailWithSuccess:failure:` | `m.life.app.ai.quota.detail` v2.0 | `ThingAudioUserQuotaDetail` (HeyThing unified points) |
 | `-getUsageStatisticsWithSuccess:failure:` | `m.wearable.user.statistics.overview` v1.0 | `ThingAudioUsageStatistics` |
 | `-addListener:` / `-removeListener:` | Weak listener table | `ThingAudioBenefitsManagerDelegate` |
 
@@ -316,7 +316,7 @@ Modeled directly on **Account Detail V4.0 + Purchase Order V3.0**, supporting **
 
 ### 5.2 Key Models
 
-- **`ThingAudioBenefitCard`**: `cardType` (`minutes`/`points`), `type` (`usage`/`day`/`day_locked`/`usage_locked`), `scope` (`mall`/`device`/`heyTuya`), `vasType` (`cycle`/`single`), `subscriptionPeriod` (`year`/`month`), `total` / `used` / `left`, `timeType` (`expire`/`renew`/`refresh`), `timeValue` (`-1` lifetime), `subscription`, `deviceName`; helpers `-isPointsCard`, `-isMinutesCard`, `-isUnlimitedLifetime`, `-isExpired`.
+- **`ThingAudioBenefitCard`**: `cardType` (`minutes`/`points`), `type` (`usage`/`day`/`day_locked`/`usage_locked`), `scope` (`mall`/`device`/`heyThing`), `vasType` (`cycle`/`single`), `subscriptionPeriod` (`year`/`month`), `total` / `used` / `left`, `timeType` (`expire`/`renew`/`refresh`), `timeValue` (`-1` lifetime), `subscription`, `deviceName`; helpers `-isPointsCard`, `-isMinutesCard`, `-isUnlimitedLifetime`, `-isExpired`.
 - **`ThingAudioUsageDetailItem`**: `purchaseTime` (ms), `bizType` (`transcribe`/`summary`/`realtime_translate`/`text_translate`), `deductType` (`minutes`/`points`), `amount` (points for `points`, seconds for `minutes`).
 
 ---
@@ -349,8 +349,8 @@ Replaces hardcoded language tables and recording config assembly without embeddi
 | `-getRecommendedSummaryTemplatesWithSuccess:failure:` | `m.wearable.summary.template.recommend.list.get` v1.0 |
 | `-getSummaryTemplatesByCategory:success:failure:` | `m.wearable.summary.template.list.by.category.get` v1.0 (paged) |
 | `-getAgentConfigurationWithObjectId:success:failure:` | `m.wearable.audio.agent.channel` v1.0 (`objectId` required) |
-| `-getFeatureConfigurationWithAppChannel:success:failure:` | `m.wearable.app.popup.switch.config.get` v1.0 (`appChannel` required) |
-| `-getDeviceConfigurationWithParams:success:failure:` | `tuya.m.product.ext.prop.batch.get` v1.0 |
+| `-getFeatureConfigurationWithAppChannel:success:failure:` | `m.wearable.app.popup.switch.config.get` v1.0 (`appChannel` required; anonymized property: `ThingAudioFeatureConfiguration.heyThingPoints`) |
+| `-getDeviceConfigurationWithParams:success:failure:` | `thing.m.product.ext.prop.batch.get` v1.0 |
 | `-getMindMapConfigurationWithSuccess:failure:` | `m.wearable.mindmap.footer.config` v1.0 |
 | `-recordingConfigForScene:deviceId:sourceLanguage:targetLanguage:` | Synchronous factory building `ThingAudioRecordConfig` with `recordType`, `businessType`, `audioSource`, `audio3AConfig`, and `ttsConfig` |
 
@@ -505,7 +505,7 @@ Uses `ThingAudioSaveScope` (`Local` / `LocalAndCloud`) and returns `ThingAudioSa
 | `-getRecommendedProductCodesWithAppChannel:position:success:failure:` | `m.wearable.product.recommendation.list` v1.0 |
 | `-getRecommendedProductsWithRequest:success:failure:` | `m.ecm.brand.c.commodity.recommended.list` v1.0 |
 | `-getCredentialsWithCatalogCode:success:failure:` | `m.ecm.mall.c.vas.credential.list` v1.0 |
-| `-getOrdersWithRequest:success:failure:` | `tuya.mall.app.order.list` v1.0 |
+| `-getOrdersWithRequest:success:failure:` | `thing.mall.app.order.list` v1.0 |
 | `-getPurchaseEntryWithProduct:request:success:failure:` | Builds caller-scoped `ThingAudioPurchaseEntry` descriptor locally |
 
 ---
@@ -629,6 +629,8 @@ Unlike the earlier trimmed draft, this reference matches the actual public heade
 | `-operateRecordingFloat:success:failure:` | Show or hide native floating recording window |
 | `-getQuickEntryListWithSuccess:failure:` | Query widget/shortcut/control-center quick entry status |
 | `-setQuickEntryEnabled:success:failure:` | Enable or disable a quick entry |
+
+> **Call Recording (`ThingAudioRecordTypeCall`) Notes**: Ensure the device is `pro_version` (`configMetas[@"tyabiw4jrd"]`), supports recording (`configMetas[@"tyabim4spe"] == 1`), is online live (`ThingSmartDevice.deviceModel.isOnline`), and has classic Bluetooth connected (`-getEarPhoneBTConnectedStatus:`). Set `audioSource` to `ThingEarPhonePro16KStereo` (`21`) and pass `agentId` from `m.wearable.audio.agent.channel` (v1.0) when available. In dual-channel ASR callbacks, `channel == 0` is the remote party and `channel == 1` is self. Pause the active recording task immediately upon runtime errors such as `10061 DeviceError`.
 
 ### 14.7 Text Translation & History (5)
 

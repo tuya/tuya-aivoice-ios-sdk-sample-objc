@@ -44,7 +44,7 @@ High-fidelity UIKit recreation of the `AINote` mini-app (streamlined by removing
 
 | Files | Responsibilities & Highlights |
 | --- | --- |
-| `AINoteHomeViewController.{h,m}` | Header + points pill, `Start Recording` / `Call Recording` / `Import Audio` cards, folder/category/recycle-bin dropdown & search (`ThingAudioNoteManager`), active recording banner, swipe actions |
+| `AINoteHomeViewController.{h,m}` | Header + **live earphone status / active reconnect pill** + points pill, `Start Recording` / `Call Recording` (Pro online & classic BT gate with immediate reconnect alert) / `Import Audio` cards, folder/category/recycle-bin dropdown & search (`ThingAudioNoteManager`), active recording banner, swipe actions + **long-press multi-select move/delete** |
 | `AINoteRecordingViewController.{h,m}` | Minimal `#F7F8FA` canvas, large monospaced `00:00:00` timer, **`AINoteScrollingWaveformView` scrolling blue-cyan waveform with red playhead & time ruler**, gradient `AI Live Transcribe` expandable pill, 3-button dock |
 | `AINoteDetailViewController.{h,m}` | Floating nav-bar **capsule audio player** (download / play / seek waveform), underline **`Transcript / Summary / Mind Map`** tabs, bold title + metadata + `+ Add` tags, expandable **Smart Chapters** card, pastel speaker pills, **defensive JSON decoding & Markdown rendering**, and **`AINoteAIEmptyView` empty state + Generate button** |
 | `AINoteGenerateSheetViewController.{h,m}` | **3-step Generate & Template sheet**: ① Smart Match / Custom → ② Template picker (language, speaker, image-text switches) → ③ More Templates (Recommended / My Templates 2-column grid) |
@@ -56,11 +56,11 @@ High-fidelity UIKit recreation of the `AINote` mini-app (streamlined by removing
 
 | Files | Responsibilities & Highlights |
 | --- | --- |
-| `AITranslateHomeViewController.{h,m}` | Device badge + History button, embedded soft-blue **Text Translation card** (1500 chars, Copy, TTS Play/Stop), Simultaneous/Face-to-Face/Call hero cards, recent history preview |
-| `AITranslateFaceToFaceViewController.{h,m}` | Standard & **180° flipped split-screen mode**, dual `f2fChannel` controls, per-bubble TTS replay, TTS mode/output selectors, Send to AI Note |
-| `AITranslateSimultaneousViewController.{h,m}` | Bilingual transcript stream, jump-to-bottom pill, live language updates, **Live Room QR share sheet** (`CIQRCodeGenerator`, copy/share URL, viewer count, close room) |
+| `AITranslateHomeViewController.{h,m}` | Device badge (**live online state, tap-to-reconnect & scan nearby earbuds**) + History button, embedded soft-blue **Text Translation card** (1500 chars, Copy, TTS Play/Stop), Simultaneous/Face-to-Face/Call hero cards, recent history preview |
+| `AITranslateFaceToFaceViewController.{h,m}` | Standard & **180° flipped split-screen mode**, **earphone category filtering & `<deviceName> ⇌` switcher**, dual `f2fChannel` controls, per-bubble TTS replay, TTS mode/output selectors, Send to AI Note |
+| `AITranslateSimultaneousViewController.{h,m}` | Bilingual transcript stream, jump-to-bottom pill, live language updates, bottom-right TTS toggle (live room QR share removed); supports **`callRecordingMode`** (`【自己】`/`【对方】` channel tags and auto-pause on runtime errors like `10061`) |
 | `AITranslateCallViewController.{h,m}` | Pre-flight capability card (BLE online, BT audio, permissions & agreement), device switcher, bilingual subtitles, error handling (`10061` / `10022`) |
-| `AITranslateHistoryViewController.{h,m}`, `AITranslateHistoryDetailViewController.{h,m}` | Category filter, paging, batch delete, swipe Send-to-Note, waveform player, Copy All |
+| `AITranslateHistoryViewController.{h,m}`, `AITranslateHistoryDetailViewController.{h,m}` | Category filter, paging, batch delete, swipe Send-to-Note; detail view features mini-app **top-bar mini player pill + expandable floating player**, preserved left/right speaker bubbles with per-sentence TTS replay, and floating `Send to Note` CTA |
 | `AITranslateService.{h,m}`, `AITranslateStyle.{h,m}`, `AITranslateComponents.{h,m}` | SDK bridge (prevents duplicate TTS callbacks), design tokens, searchable language picker |
 
 ### 2.4 Tab 3: AI Voice Chat (`Views/EmotionChat/`)
@@ -71,8 +71,8 @@ Reuses `EmotionChatViewController` and `EmotionAIStreamService`; see the [AI Age
 
 `MineViewController` uses `UITableViewStyleInsetGrouped` with `UITableViewAutomaticDimension` section headers and dynamically sized `tableHeaderView` inside `viewDidLayoutSubviews`:
 
-- **Profile & Benefits Hero Card**: avatar/nickname editing, gradient benefits card (`ThingAudioBenefitsManager` v4.0 + HeyTuya quota fallback), 4-column usage strip.
-- **Devices & Family Section**: Device List (`DeviceManagementViewController`), Family Management (`ThingFamilyProtocol gotoFamilyManagement`), Add Device / Pairing (`ActivatorService` & `CustomBLEPairingViewController`).
+- **Profile & Benefits Hero Card**: avatar/nickname editing, gradient benefits card (`ThingAudioBenefitsManager` v4.0 + HeyThing quota fallback), 4-column usage strip.
+- **Devices & Family Section**: Device List (`DeviceManagementViewController` with full-width cards, cloud/pull-to-refresh, inline BLE reconnect, tap-to-open mini-app panel via `ThingPanelProtocol`, long-press manage/rename/remove), Bluetooth Earphone Activation (Entry) (`m.thing.product.activatable.get` v1.0, fallback PID `hztiq4li`), Family Management (`ThingFamilyProtocol gotoFamilyManagement`), Add Device / Pairing (`ActivatorService` & `CustomBLEPairingViewController`).
 - **5 Settings Sub-Pages**:
   - `MineBenefitsViewController.{h,m}` — benefit cards, Usage History V3.0, points rules
   - `MineCloudSyncViewController.{h,m}` — sync toggle (confirm on disable), Wi-Fi-only toggle, manual sync, safe cache cleanup

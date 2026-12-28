@@ -31,9 +31,9 @@ Only the following **6 APIs** require caller-supplied `bindingObjectType` / `bin
 
 | Category | API Name | Version | Native SDK Wrapper |
 | --- | --- | --- | --- |
-| **Auth & Privacy** | `tuya.m.app.child.protocol.record` | `1.0` | `ThingAudioAuthorizationManager queryAIAgreementStatusForType:` |
-| | `tuya.m.app.child.protocol.agree` | `1.0` | `ThingAudioAuthorizationManager requestAIAgreementForType:` |
-| | `tuya.m.app.smart.privacy.setting` | `1.0` | `ThingAudioAuthorizationManager getPrivacyAgreementWithParams:` |
+| **Auth & Privacy** | `thing.m.app.child.protocol.record` | `1.0` | `ThingAudioAuthorizationManager queryAIAgreementStatusForType:` |
+| | `thing.m.app.child.protocol.agree` | `1.0` | `ThingAudioAuthorizationManager requestAIAgreementForType:` |
+| | `thing.m.app.smart.privacy.setting` | `1.0` | `ThingAudioAuthorizationManager getPrivacyAgreementWithParams:` |
 | **Benefits & Usage** | `m.wearable.audio.account.detail` | **`4.0`** | `ThingAudioBenefitsManager getAccountBenefitsWithOwnerId:` |
 | | `m.wearable.audio.account.quota` | `1.0` | `ThingAudioBenefitsManager checkQuotaWithRequest:` |
 | | `m.wearable.audio.first.gift` | `1.0` | `ThingAudioBenefitsManager getFirstGiftInfoWithSuccess:` |
@@ -47,7 +47,7 @@ Only the following **6 APIs** require caller-supplied `bindingObjectType` / `bin
 | | `m.wearable.summary.template.list.by.category.get` | `1.0` | `ThingAudioConfigurationManager getSummaryTemplatesByCategory:` |
 | | `m.wearable.audio.agent.channel` | `1.0` | `ThingAudioConfigurationManager getAgentConfigurationWithObjectId:` |
 | | `m.wearable.app.popup.switch.config.get` | `1.0` | `ThingAudioConfigurationManager getFeatureConfigurationWithAppChannel:` |
-| | `tuya.m.product.ext.prop.batch.get` | `1.0` | `ThingAudioConfigurationManager getDeviceConfigurationWithParams:` |
+| | `thing.m.product.ext.prop.batch.get` | `1.0` | `ThingAudioConfigurationManager getDeviceConfigurationWithParams:` |
 | | `m.wearable.mindmap.footer.config` | `1.0` | `ThingAudioConfigurationManager getMindMapConfigurationWithSuccess:` |
 | **Cloud Sync** | `m.wearable.sync.switch.get` | `1.0` | `ThingAudioCloudSyncManager refreshConfigurationWithSuccess:` |
 | | `m.wearable.sync.switch.save` | `1.0` | `ThingAudioCloudSyncManager updateConfigurationWithEnabled:syncType:` |
@@ -84,7 +84,7 @@ Only the following **6 APIs** require caller-supplied `bindingObjectType` / `bin
 | | `m.wearable.product.recommendation.list` | `1.0` | `ThingAudioCommerceManager getRecommendedProductCodesWithAppChannel:` |
 | | `m.ecm.brand.c.commodity.recommended.list` | `1.0` | `ThingAudioCommerceManager getRecommendedProductsWithRequest:` |
 | | `m.ecm.mall.c.vas.credential.list` | `1.0` | `ThingAudioCommerceManager getCredentialsWithCatalogCode:` |
-| | `tuya.mall.app.order.list` | `1.0` | `ThingAudioCommerceManager getOrdersWithRequest:` |
+| | `thing.mall.app.order.list` | `1.0` | `ThingAudioCommerceManager getOrdersWithRequest:` |
 | **Device Usage** | `m.wearable.audio.device.usage.get` | `1.0` | Weekly/monthly physical transcription duration (direct call) |
 | | `m.wearable.audio.device.usage.range` | `1.0` | Custom range (≤1 year) transcription duration (direct call) |
 | **Tags** | `m.wearable.audio.tag.list` / `.add` / `.delete` / `.update` / `.history` | `1.0` | Writes via `updateRecordTagResult:`; history via `ThingAudioNoteManager` |
@@ -262,7 +262,7 @@ NSDictionary *postData = @{@"content": contentString, @"key": recordId};
 Input: `@{@"ownerId": ownerId}`. Returns:
 - `mixed` (`BOOL`): whether the account holds both minutes and points cards;
 - `legacyPlanReminder` (`BOOL`): whether to display a legacy plan notice;
-- `cards`: array of benefit cards (`cardType`: `minutes`/`points`, `scope`: `mall`/`device`/`heyTuya`, `total`/`used`/`left`, `timeType`: `expire`/`renew`/`refresh`, `timeValue`: `-1` = lifetime).
+- `cards`: array of benefit cards (`cardType`: `minutes`/`points`, `scope`: `mall`/`device`/`heyThing`, `total`/`used`/`left`, `timeType`: `expire`/`renew`/`refresh`, `timeValue`: `-1` = lifetime).
 
 ### 4.2 Quota Verification `m.wearable.audio.account.quota` (v1.0)
 
@@ -273,7 +273,7 @@ Input: `@{@"ownerId": ownerId, @"devId": devId, @"source": @"app" | @"device"}`.
 
 Input: `ownerId`, `offset` (default `0`), `limit` (e.g. `200`). Item fields: `purchaseTime` (ms), `bizType` (`transcribe`/`summary`/`realtime_translate`/`text_translate`), `deductType` (`minutes`/`points`), `amount` (points for `points`, seconds for `minutes`).
 
-### 4.4 Points Rules, HeyTuya Quota, Statistics & First Gift
+### 4.4 Points Rules, HeyThing Quota, Statistics & First Gift
 
 - `m.wearable.audio.points.rule.get` (v1.0): input `lang`; returns `bizType`, `rateDesc`, `rate`, `unit`.
 - `m.life.app.ai.quota.detail` (**v2.0**): no business inputs; returns `totalQuota`, `usedPoints`, `remainingPoints`, `pointsSource`, `pointsCenterUrl`.
@@ -353,8 +353,8 @@ NSDictionary *postData = @{@"text": @"What are those concepts?", @"lang": @"en"}
 
 ## 7. Agreements, Commerce & File Library
 
-- **Agreements & Privacy**: `tuya.m.app.child.protocol.record` (v1.0), `tuya.m.app.child.protocol.agree` (v1.0), `tuya.m.app.smart.privacy.setting` (v1.0).
-- **Commerce / VAS**: `m.ecm.mall.c.vas.mall.get` (**v2.0**), `m.ecm.mall.c.vas.spu.list` (v1.0), `m.ecm.mall.c.vas.sku.list` (**v2.0**), `m.wearable.audio.subscription.package` (v1.0), `m.wearable.product.recommendation.list` (v1.0), `m.ecm.brand.c.commodity.recommended.list` (v1.0), `m.ecm.mall.c.vas.credential.list` (v1.0), `tuya.mall.app.order.list` (v1.0).
+- **Agreements & Privacy**: `thing.m.app.child.protocol.record` (v1.0), `thing.m.app.child.protocol.agree` (v1.0), `thing.m.app.smart.privacy.setting` (v1.0).
+- **Commerce / VAS**: `m.ecm.mall.c.vas.mall.get` (**v2.0**), `m.ecm.mall.c.vas.spu.list` (v1.0), `m.ecm.mall.c.vas.sku.list` (**v2.0**), `m.wearable.audio.subscription.package` (v1.0), `m.wearable.product.recommendation.list` (v1.0), `m.ecm.brand.c.commodity.recommended.list` (v1.0), `m.ecm.mall.c.vas.credential.list` (v1.0), `thing.mall.app.order.list` (v1.0).
 - **Filebox**: `m.life.ai.filebox.user.tags` (v1.0, `pageNo`/`pageSize`), `m.life.ai.filebox.user.list.search` (v1.0, tag groups `tag`, `lang`, `topK` 1–100, text/vector weights).
 
 ---

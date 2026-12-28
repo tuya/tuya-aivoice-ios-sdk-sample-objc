@@ -143,6 +143,52 @@ params.mac        = btModel.mac;
     }];</code></pre></div>
 <h2 id="5-涉及类与方法速查">5. 涉及类与方法速查<a class="heading-anchor" href="#5-涉及类与方法速查" aria-label="链接至此节">#</a></h2>
 <div class="table-wrap"><table><thead><tr><th>类</th><th>方法</th><th>用途</th></tr></thead><tbody><tr><td><code>ThingSmartBTService</code></td><td><code>+shareInstance</code></td><td>获取单例</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-getConnectedBluetoothDevices</code></td><td>获取已连接 BT 设备列表</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-activeBTDeviceWithoutUUIDParams:success:failure:</code></td><td>激活未授权 BT 设备</td></tr><tr><td><code>ThingSmartBTService</code></td><td><code>-updateBTName:devId:success:failure:</code></td><td>更新设备蓝牙名称（可选）</td></tr><tr><td><code>ThingSmartBTActiveWithoutUUIDParam</code></td><td>参数对象</td><td>激活参数</td></tr><tr><td><code>ThingSmartBTModel</code></td><td>数据模型</td><td>BT 设备信息</td></tr></tbody></table></div>
+<h2 id="6-入门版耳机-productkey-自动拉取">6. 入门版耳机 <code>productKey</code> 自动拉取<a class="heading-anchor" href="#6-入门版耳机-productkey-自动拉取" aria-label="链接至此节">#</a></h2>
+<p>激活入门版耳机时，可先通过云端接口自动获取可激活产品的 <code>productKey</code>（<code>BizBundleDemo</code> 在获取失败时默认回退到输入框预填 PID <code>hztiq4li</code>）：</p>
+<ul><li>接口：<code>m.thing.product.activatable.get</code>（version <code>1.0</code>）</li><li>入口：Demo 中位于「我的 → 设备与家庭 → 蓝牙耳机激活（入门版）」</li></ul>
+<h2 id="7-蓝牙设备主动回连与在线态刷新">7. 蓝牙设备主动回连与在线态刷新<a class="heading-anchor" href="#7-蓝牙设备主动回连与在线态刷新" aria-label="链接至此节">#</a></h2>
+<h3 id="71-主动回连指定-ble-设备">7.1 主动回连指定 BLE 设备<a class="heading-anchor" href="#71-主动回连指定-ble-设备" aria-label="链接至此节">#</a></h3>
+<p>使用 <code>ThingSmartBLEManager</code>（<code>&lt;ThingSmartBLEKit/ThingSmartBLEKit.h&gt;</code>）发起主动回连，调用前需确认 <code>isPoweredOn == YES</code> 且 <code>device.uuid.length &gt; 0</code>：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">ThingSmartBLEManager *bleManager = [ThingSmartBLEManager sharedInstance];
+if (bleManager.isPoweredOn &amp;&amp; device.uuid.length &gt; 0) {
+    [bleManager startListening:NO];
+    [bleManager connectBLEWithDeviceId:device.devId
+                                  uuid:device.uuid
+                               success:^{
+        NSLog(@&quot;回连成功: %@&quot;, device.devId);
+    } failure:^(NSError *error) {
+        NSLog(@&quot;回连失败: %@&quot;, error);
+    }];
+}</code></pre></div>
+<h3 id="72-扫描并回连附近已激活设备">7.2 扫描并回连附近已激活设备<a class="heading-anchor" href="#72-扫描并回连附近已激活设备" aria-label="链接至此节">#</a></h3>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">[[ThingSmartBLEManager sharedInstance] scanActivatedDeviceWithTimeInterval:12.0
+                                                               scanHandler:^(NSString *devId) {
+    NSLog(@&quot;发现已绑定设备: %@&quot;, devId);
+} finishHandler:^{
+    NSLog(@&quot;扫描完成&quot;);
+}];</code></pre></div>
+<h3 id="73-刷新家庭设备与实时在线状态">7.3 刷新家庭设备与实时在线状态<a class="heading-anchor" href="#73-刷新家庭设备与实时在线状态" aria-label="链接至此节">#</a></h3>
+<ul><li><strong>手动刷新必须调用云端拉取</strong>：<code>[home getHomeDataWithSuccess:failure:]</code>，不要仅读取内存缓存 <code>home.deviceList</code>。</li><li><strong>判断实时在线态</strong>：优先读取 <code>[ThingSmartDevice deviceWithDeviceId:devId].deviceModel.isOnline</code>，避免使用页面进入时缓存的旧模型快照。</li><li><strong>入门版经典蓝牙在线判断</strong>：可结合 <code>(device.onlineType &amp; ThingSmartDeviceOnlineTypeSysBT) != 0</code> 判断系统蓝牙连接状态。</li></ul>
+<h2 id="8-设备品类识别元数据configmetas">8. 设备品类识别元数据（<code>configMetas</code>）<a class="heading-anchor" href="#8-设备品类识别元数据configmetas" aria-label="链接至此节">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Meta Key</th><th>格式 / 示例</th><th>含义</th></tr></thead><tbody><tr><td><code>tyabiw4jrd</code></td><td>JSON <code>{&quot;product_type&quot;:&quot;pro_version&quot;}</code></td><td>产品类型：<code>pro_version</code>（Pro 耳机）、<code>entry_version</code>（入门耳机）、<code>os_buds</code> / <code>os buds</code>（AI 耳机）、<code>card</code>（录音卡）、<code>glasses</code>（眼镜）、<code>phone</code></td></tr><tr><td><code>tyabim4spe</code></td><td><code>1</code></td><td>支持录音能力标识</td></tr><tr><td><code>tyabiw4r8f</code></td><td>JSON <code>{&quot;audio_code_format&quot;:&quot;opus_celt&quot;}</code></td><td>决定 <code>ttsEncode</code>（<code>opus_celt</code> 时 <code>config.ttsEncode = 1</code>、<code>ttsConfig.encode = 2</code>）</td></tr></tbody></table></div>
+<h2 id="9-跳转设备小程序面板页">9. 跳转设备小程序面板页<a class="heading-anchor" href="#9-跳转设备小程序面板页" aria-label="链接至此节">#</a></h2>
+<p>点击设备列表项时，通过 <code>ThingSmartBizCore</code> 获取 <code>ThingPanelProtocol</code> 跳转对应设备的小程序面板：</p>
+<div class="code-block-wrap"><div class="code-block-header"><span>objc</span><button type="button" class="copy-btn" data-label="复制">复制</button></div><pre><code class="language-objectivec">#import &lt;ThingSmartBizCore/ThingSmartBizCore.h&gt;
+#import &lt;ThingModuleServices/ThingPanelProtocol.h&gt;
+
+ThingSmartDeviceModel *targetModel = [ThingSmartDevice deviceWithDeviceId:device.devId].deviceModel ?: device;
+id&lt;ThingPanelProtocol&gt; impl = [[ThingSmartBizCore sharedInstance] serviceOfProtocol:@protocol(ThingPanelProtocol)];
+if (impl) {
+    [impl gotoPanelViewControllerWithDevice:targetModel
+                                      group:nil
+                               initialProps:nil
+                               contextProps:nil
+                                 completion:^(NSError * _Nullable error) {
+        if (error) {
+            NSLog(@&quot;打开设备面板失败: %@&quot;, error);
+        }
+    }];
+}</code></pre></div>
       </article>
 
       <div class="prev-next">
@@ -155,7 +201,7 @@ params.mac        = btModel.mac;
         <span>源码对照: <code>zh/02-guides/bt-device-activation-flow.md</code> · <a href="./bt-device-activation-flow.md">打开原稿</a> · <a href="../../en/02-guides/bt-device-activation-flow.html">English</a></span>
       </footer>
     </main>
-    <nav class="toc" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li><a href="#1-头文件导入">1. 头文件导入</a></li><li><a href="#2-步骤一获取已连接的-bt-设备">2. 步骤一：获取已连接的 BT 设备</a></li><li><a href="#3-步骤二激活未授权的-bt-设备">3. 步骤二：激活未授权的 BT 设备</a></li><li class="toc-h3"><a href="#31-构造激活参数">3.1 构造激活参数</a></li><li class="toc-h3"><a href="#32-调用激活方法">3.2 调用激活方法</a></li><li><a href="#4-完整示例">4. 完整示例</a></li><li><a href="#5-涉及类与方法速查">5. 涉及类与方法速查</a></li></ul></nav>
+    <nav class="toc" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li><a href="#1-头文件导入">1. 头文件导入</a></li><li><a href="#2-步骤一获取已连接的-bt-设备">2. 步骤一：获取已连接的 BT 设备</a></li><li><a href="#3-步骤二激活未授权的-bt-设备">3. 步骤二：激活未授权的 BT 设备</a></li><li class="toc-h3"><a href="#31-构造激活参数">3.1 构造激活参数</a></li><li class="toc-h3"><a href="#32-调用激活方法">3.2 调用激活方法</a></li><li><a href="#4-完整示例">4. 完整示例</a></li><li><a href="#5-涉及类与方法速查">5. 涉及类与方法速查</a></li><li><a href="#6-入门版耳机-productkey-自动拉取">6. 入门版耳机 productKey 自动拉取</a></li><li><a href="#7-蓝牙设备主动回连与在线态刷新">7. 蓝牙设备主动回连与在线态刷新</a></li><li class="toc-h3"><a href="#71-主动回连指定-ble-设备">7.1 主动回连指定 BLE 设备</a></li><li class="toc-h3"><a href="#72-扫描并回连附近已激活设备">7.2 扫描并回连附近已激活设备</a></li><li class="toc-h3"><a href="#73-刷新家庭设备与实时在线状态">7.3 刷新家庭设备与实时在线状态</a></li><li><a href="#8-设备品类识别元数据configmetas">8. 设备品类识别元数据（configMetas）</a></li><li><a href="#9-跳转设备小程序面板页">9. 跳转设备小程序面板页</a></li></ul></nav>
   </div>
 
   <script src="../../assets/docs.js"></script>

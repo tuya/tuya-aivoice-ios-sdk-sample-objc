@@ -31,9 +31,9 @@
 
 | 分类 | API 名称 | 版本 | Native SDK 封装入口 |
 | --- | --- | --- | --- |
-| **授权与隐私** | `tuya.m.app.child.protocol.record` | `1.0` | `ThingAudioAuthorizationManager queryAIAgreementStatusForType:` |
-| | `tuya.m.app.child.protocol.agree` | `1.0` | `ThingAudioAuthorizationManager requestAIAgreementForType:` |
-| | `tuya.m.app.smart.privacy.setting` | `1.0` | `ThingAudioAuthorizationManager getPrivacyAgreementWithParams:` |
+| **授权与隐私** | `thing.m.app.child.protocol.record` | `1.0` | `ThingAudioAuthorizationManager queryAIAgreementStatusForType:` |
+| | `thing.m.app.child.protocol.agree` | `1.0` | `ThingAudioAuthorizationManager requestAIAgreementForType:` |
+| | `thing.m.app.smart.privacy.setting` | `1.0` | `ThingAudioAuthorizationManager getPrivacyAgreementWithParams:` |
 | **权益与统计** | `m.wearable.audio.account.detail` | **`4.0`** | `ThingAudioBenefitsManager getAccountBenefitsWithOwnerId:` |
 | | `m.wearable.audio.account.quota` | `1.0` | `ThingAudioBenefitsManager checkQuotaWithRequest:` |
 | | `m.wearable.audio.first.gift` | `1.0` | `ThingAudioBenefitsManager getFirstGiftInfoWithSuccess:` |
@@ -47,7 +47,7 @@
 | | `m.wearable.summary.template.list.by.category.get` | `1.0` | `ThingAudioConfigurationManager getSummaryTemplatesByCategory:` |
 | | `m.wearable.audio.agent.channel` | `1.0` | `ThingAudioConfigurationManager getAgentConfigurationWithObjectId:` |
 | | `m.wearable.app.popup.switch.config.get` | `1.0` | `ThingAudioConfigurationManager getFeatureConfigurationWithAppChannel:` |
-| | `tuya.m.product.ext.prop.batch.get` | `1.0` | `ThingAudioConfigurationManager getDeviceConfigurationWithParams:` |
+| | `thing.m.product.ext.prop.batch.get` | `1.0` | `ThingAudioConfigurationManager getDeviceConfigurationWithParams:` |
 | | `m.wearable.mindmap.footer.config` | `1.0` | `ThingAudioConfigurationManager getMindMapConfigurationWithSuccess:` |
 | **云同步** | `m.wearable.sync.switch.get` | `1.0` | `ThingAudioCloudSyncManager refreshConfigurationWithSuccess:` |
 | | `m.wearable.sync.switch.save` | `1.0` | `ThingAudioCloudSyncManager updateConfigurationWithEnabled:syncType:` |
@@ -84,7 +84,7 @@
 | | `m.wearable.product.recommendation.list` | `1.0` | `ThingAudioCommerceManager getRecommendedProductCodesWithAppChannel:` |
 | | `m.ecm.brand.c.commodity.recommended.list` | `1.0` | `ThingAudioCommerceManager getRecommendedProductsWithRequest:` |
 | | `m.ecm.mall.c.vas.credential.list` | `1.0` | `ThingAudioCommerceManager getCredentialsWithCatalogCode:` |
-| | `tuya.mall.app.order.list` | `1.0` | `ThingAudioCommerceManager getOrdersWithRequest:` |
+| | `thing.mall.app.order.list` | `1.0` | `ThingAudioCommerceManager getOrdersWithRequest:` |
 | **时长统计** | `m.wearable.audio.device.usage.get` | `1.0` | 本周/本月转写物理时长（直调） |
 | | `m.wearable.audio.device.usage.range` | `1.0` | 任意区间（≤1 年）转写物理时长（直调） |
 | **录音标签** | `m.wearable.audio.tag.list` / `.add` / `.delete` / `.update` / `.history` | `1.0` | 增删排建议走 `updateRecordTagResult:`；历史标签走 `ThingAudioNoteManager` |
@@ -262,7 +262,7 @@ NSDictionary *postData = @{@"content": contentString, @"key": recordId};
 参数：`@{@"ownerId": ownerId}`。返回：
 - `mixed`（`BOOL`）：是否同时存在分钟卡与积分卡；
 - `legacyPlanReminder`（`BOOL`）：是否提示老套餐迁移；
-- `cards`：权益卡数组（`cardType`: `minutes`/`points`，`scope`: `mall`/`device`/`heyTuya`，`total`/`used`/`left`，`timeType`: `expire`/`renew`/`refresh`，`timeValue`: `-1` 表示永久）。
+- `cards`：权益卡数组（`cardType`: `minutes`/`points`，`scope`: `mall`/`device`/`heyThing`，`total`/`used`/`left`，`timeType`: `expire`/`renew`/`refresh`，`timeValue`: `-1` 表示永久）。
 
 ### 4.2 配额校验 `m.wearable.audio.account.quota`（v1.0）
 
@@ -273,7 +273,7 @@ NSDictionary *postData = @{@"content": contentString, @"key": recordId};
 
 参数：`ownerId`、`offset`（默认 `0`）、`limit`（如 `200`）。返回项：`purchaseTime`（ms）、`bizType`（`transcribe`/`summary`/`realtime_translate`/`text_translate`）、`deductType`（`minutes`/`points`）、`amount`（积分=点数；分钟=秒）。
 
-### 4.4 积分规则 / HeyTuya 积分 / 统计 / 新人礼
+### 4.4 积分规则 / HeyThing 积分 / 统计 / 新人礼
 
 - `m.wearable.audio.points.rule.get`（v1.0）：参数 `lang`，返回 `bizType`、`rateDesc`、`rate`、`unit`。
 - `m.life.app.ai.quota.detail`（**v2.0**）：无业务入参，返回 `totalQuota`、`usedPoints`、`remainingPoints`、`pointsSource`、`pointsCenterUrl`。
@@ -353,8 +353,8 @@ NSDictionary *postData = @{@"text": @"What are those concepts?", @"lang": @"en"}
 
 ## 七、授权协议、商业化与文件库
 
-- **协议与隐私**：`tuya.m.app.child.protocol.record`（v1.0）、`tuya.m.app.child.protocol.agree`（v1.0）、`tuya.m.app.smart.privacy.setting`（v1.0）。
-- **商业化 / VAS**：`m.ecm.mall.c.vas.mall.get`（**v2.0**）、`m.ecm.mall.c.vas.spu.list`（v1.0）、`m.ecm.mall.c.vas.sku.list`（**v2.0**）、`m.wearable.audio.subscription.package`（v1.0）、`m.wearable.product.recommendation.list`（v1.0）、`m.ecm.brand.c.commodity.recommended.list`（v1.0）、`m.ecm.mall.c.vas.credential.list`（v1.0）、`tuya.mall.app.order.list`（v1.0）。
+- **协议与隐私**：`thing.m.app.child.protocol.record`（v1.0）、`thing.m.app.child.protocol.agree`（v1.0）、`thing.m.app.smart.privacy.setting`（v1.0）。
+- **商业化 / VAS**：`m.ecm.mall.c.vas.mall.get`（**v2.0**）、`m.ecm.mall.c.vas.spu.list`（v1.0）、`m.ecm.mall.c.vas.sku.list`（**v2.0**）、`m.wearable.audio.subscription.package`（v1.0）、`m.wearable.product.recommendation.list`（v1.0）、`m.ecm.brand.c.commodity.recommended.list`（v1.0）、`m.ecm.mall.c.vas.credential.list`（v1.0）、`thing.mall.app.order.list`（v1.0）。
 - **文件库（Filebox）**：`m.life.ai.filebox.user.tags`（v1.0，参数 `pageNo`/`pageSize`）、`m.life.ai.filebox.user.list.search`（v1.0，支持标签组 `tag`、语言 `lang`、`topK` 1–100、文本/向量权重）。
 
 ---

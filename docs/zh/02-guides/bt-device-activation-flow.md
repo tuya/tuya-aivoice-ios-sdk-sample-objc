@@ -110,3 +110,78 @@ params.mac        = btModel.mac;
 | `ThingSmartBTService` | `-updateBTName:devId:success:failure:` | 更新设备蓝牙名称（可选） |
 | `ThingSmartBTActiveWithoutUUIDParam` | 参数对象 | 激活参数 |
 | `ThingSmartBTModel` | 数据模型 | BT 设备信息 |
+
+## 6. 入门版耳机 `productKey` 自动拉取
+
+激活入门版耳机时，可先通过云端接口自动获取可激活产品的 `productKey`（`BizBundleDemo` 在获取失败时默认回退到输入框预填 PID `hztiq4li`）：
+
+- 接口：`m.thing.product.activatable.get`（version `1.0`）
+- 入口：Demo 中位于「我的 → 设备与家庭 → 蓝牙耳机激活（入门版）」
+
+## 7. 蓝牙设备主动回连与在线态刷新
+
+### 7.1 主动回连指定 BLE 设备
+
+使用 `ThingSmartBLEManager`（`<ThingSmartBLEKit/ThingSmartBLEKit.h>`）发起主动回连，调用前需确认 `isPoweredOn == YES` 且 `device.uuid.length > 0`：
+
+```objc
+ThingSmartBLEManager *bleManager = [ThingSmartBLEManager sharedInstance];
+if (bleManager.isPoweredOn && device.uuid.length > 0) {
+    [bleManager startListening:NO];
+    [bleManager connectBLEWithDeviceId:device.devId
+                                  uuid:device.uuid
+                               success:^{
+        NSLog(@"回连成功: %@", device.devId);
+    } failure:^(NSError *error) {
+        NSLog(@"回连失败: %@", error);
+    }];
+}
+```
+
+### 7.2 扫描并回连附近已激活设备
+
+```objc
+[[ThingSmartBLEManager sharedInstance] scanActivatedDeviceWithTimeInterval:12.0
+                                                               scanHandler:^(NSString *devId) {
+    NSLog(@"发现已绑定设备: %@", devId);
+} finishHandler:^{
+    NSLog(@"扫描完成");
+}];
+```
+
+### 7.3 刷新家庭设备与实时在线状态
+
+- **手动刷新必须调用云端拉取**：`[home getHomeDataWithSuccess:failure:]`，不要仅读取内存缓存 `home.deviceList`。
+- **判断实时在线态**：优先读取 `[ThingSmartDevice deviceWithDeviceId:devId].deviceModel.isOnline`，避免使用页面进入时缓存的旧模型快照。
+- **入门版经典蓝牙在线判断**：可结合 `(device.onlineType & ThingSmartDeviceOnlineTypeSysBT) != 0` 判断系统蓝牙连接状态。
+
+## 8. 设备品类识别元数据（`configMetas`）
+
+| Meta Key | 格式 / 示例 | 含义 |
+| --- | --- | --- |
+| `tyabiw4jrd` | JSON `{"product_type":"pro_version"}` | 产品类型：`pro_version`（Pro 耳机）、`entry_version`（入门耳机）、`os_buds` / `os buds`（AI 耳机）、`card`（录音卡）、`glasses`（眼镜）、`phone` |
+| `tyabim4spe` | `1` | 支持录音能力标识 |
+| `tyabiw4r8f` | JSON `{"audio_code_format":"opus_celt"}` | 决定 `ttsEncode`（`opus_celt` 时 `config.ttsEncode = 1`、`ttsConfig.encode = 2`） |
+
+## 9. 跳转设备小程序面板页
+
+点击设备列表项时，通过 `ThingSmartBizCore` 获取 `ThingPanelProtocol` 跳转对应设备的小程序面板：
+
+```objc
+#import <ThingSmartBizCore/ThingSmartBizCore.h>
+#import <ThingModuleServices/ThingPanelProtocol.h>
+
+ThingSmartDeviceModel *targetModel = [ThingSmartDevice deviceWithDeviceId:device.devId].deviceModel ?: device;
+id<ThingPanelProtocol> impl = [[ThingSmartBizCore sharedInstance] serviceOfProtocol:@protocol(ThingPanelProtocol)];
+if (impl) {
+    [impl gotoPanelViewControllerWithDevice:targetModel
+                                      group:nil
+                               initialProps:nil
+                               contextProps:nil
+                                 completion:^(NSError * _Nullable error) {
+        if (error) {
+            NSLog(@"打开设备面板失败: %@", error);
+        }
+    }];
+}
+```
