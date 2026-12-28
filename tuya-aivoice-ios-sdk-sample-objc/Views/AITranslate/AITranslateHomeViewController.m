@@ -12,6 +12,7 @@
 #import "AINativeSelectionPopup.h"
 #import "AITranslateStyle.h"
 #import "AITranslateService.h"
+#import "DeviceService.h"
 #import "AITranslateComponents.h"
 #import "AITranslateFaceToFaceViewController.h"
 #import "AITranslateSimultaneousViewController.h"
@@ -223,11 +224,12 @@ static NSInteger const kMaxTextTranslateLength = 1500;
 - (void)updateForDevice:(nullable ThingSmartDeviceModel *)device {
     UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium];
     if (device) {
-        self.backgroundColor = device.isOnline
+        BOOL online = [[DeviceService sharedInstance] isDeviceCurrentlyOnline:device];
+        self.backgroundColor = online
             ? [UIColor colorWithRed:0xDC/255.0 green:0xEA/255.0 blue:0xFF/255.0 alpha:1.0]
             : [UIColor colorWithRed:0xE5/255.0 green:0xE7/255.0 blue:0xEB/255.0 alpha:1.0];
         self.iconView.image = [UIImage systemImageNamed:@"headphones" withConfiguration:cfg];
-        self.iconView.tintColor = device.isOnline ? [UIColor colorWithRed:0x2D/255.0 green:0x73/255.0 blue:0xF5/255.0 alpha:1.0] : UIColor.whiteColor;
+        self.iconView.tintColor = online ? [UIColor colorWithRed:0x2D/255.0 green:0x73/255.0 blue:0xF5/255.0 alpha:1.0] : UIColor.whiteColor;
     } else {
         self.backgroundColor = [UIColor colorWithRed:0xE5/255.0 green:0xE7/255.0 blue:0xEB/255.0 alpha:1.0];
         self.iconView.image = [UIImage systemImageNamed:@"iphone" withConfiguration:cfg];
@@ -815,13 +817,22 @@ static NSInteger const kMaxTextTranslateLength = 1500;
 
 - (void)updateDeviceBadge {
     [self.deviceAvatarView updateForDevice:self.selectedDevice];
+    DeviceService *svc = [DeviceService sharedInstance];
     if (self.selectedDevice) {
-        NSString *name = self.selectedDevice.name.length > 0 ? self.selectedDevice.name : @"已连接设备";
-        self.deviceNameLabel.text = name;
+        BOOL online = [svc isDeviceCurrentlyOnline:self.selectedDevice];
+        NSString *name = self.selectedDevice.name.length > 0 ? self.selectedDevice.name : @"耳机";
+        self.deviceNameLabel.text = online ? name : [NSString stringWithFormat:@"%@ · 点击回连", name];
         self.deviceNameLabel.hidden = NO;
     } else {
-        self.deviceNameLabel.text = @"";
-        self.deviceNameLabel.hidden = YES;
+        BOOL hasEarphone = NO;
+        for (ThingSmartDeviceModel *d in self.devices) {
+            if ([svc isEarphoneDevice:d]) {
+                hasEarphone = YES;
+                break;
+            }
+        }
+        self.deviceNameLabel.text = hasEarphone ? @"回连耳机" : @"";
+        self.deviceNameLabel.hidden = !hasEarphone;
     }
 }
 
@@ -1170,6 +1181,7 @@ static NSInteger const kMaxTextTranslateLength = 1500;
 
 - (void)deviceBadgeTapped {
     __weak typeof(self) weakSelf = self;
+    DeviceService *svc = [DeviceService sharedInstance];
     NSMutableArray<AINativeSelectionItem *> *items = [NSMutableArray array];
     [items addObject:[AINativeSelectionItem itemWithTitle:@"手机模式"
                                                  subtitle:@"使用手机麦克风翻译"
@@ -1181,15 +1193,55 @@ static NSInteger const kMaxTextTranslateLength = 1500;
     }]];
     for (ThingSmartDeviceModel *d in self.devices) {
         BOOL sel = [d.devId isEqualToString:self.selectedDevice.devId];
+        BOOL online = [svc isDeviceCurrentlyOnline:d];
+        NSString *typeName = [svc displayTypeNameForDevice:d];
         [items addObject:[AINativeSelectionItem itemWithTitle:(d.name.length > 0 ? d.name : @"未命名设备")
-                                                    subtitle:(d.isOnline ? @"在线" : @"离线")
+                                                    subtitle:(online ? [NSString stringWithFormat:@"%@ · 在线", typeName] : [NSString stringWithFormat:@"%@ · 离线（点击主动回连）", typeName])
                                                     iconName:@"headphones"
                                                     selected:sel
                                                      handler:^{
             weakSelf.selectedDevice = d;
             [weakSelf updateDeviceBadge];
+            if (!online) {
+                [AITranslateStyle showToastInView:weakSelf.view message:[NSString stringWithFormat:@"正在回连 %@...", d.name ?: @"耳机"]];
+                [svc reconnectDevice:d success:^{
+                    [AITranslateStyle showToastInView:weakSelf.view message:[NSString stringWithFormat:@"%@ 已回连", d.name ?: @"耳机"]];
+                    [weakSelf loadDevices];
+                } failure:^(NSError *error) {
+                    [AITranslateStyle showToastInView:weakSelf.view message:error.localizedDescription ?: @"回连失败"];
+                }];
+            }
         }]];
     }
+    NSArray<AINativeSelectionItem *> *reconnectItems = @[
+        [AINativeSelectionItem itemWithTitle:@"扫描并回连附近耳机"
+                                    subtitle:@"自动搜索已绑定且处于开机/开盖状态的设备"
+                                    iconName:@"dot.radiowaves.left.and.right"
+                                    selected:NO
+                                     handler:^{
+            [AITranslateStyle showToastInView:weakSelf.view message:@"正在扫描附近耳机..."];
+            [svc scanAndReconnectActiveDevicesWithTimeout:12.0 onDeviceFound:^(NSString *devId) {
+                (void)devId;
+                [weakSelf loadDevices];
+            } completion:^(NSUInteger foundCount) {
+                [weakSelf loadDevices];
+                [AITranslateStyle showToastInView:weakSelf.view message:(foundCount > 0 ? [NSString stringWithFormat:@"已尝试回连 %lu 台设备", (unsigned long)foundCount] : @"未发现可回连的耳机")];
+            }];
+        }],
+        [AINativeSelectionItem itemWithTitle:@"刷新设备状态"
+                                    subtitle:@"从云端重新拉取设备在线状态"
+                                    iconName:@"arrow.clockwise"
+                                    selected:NO
+                                     handler:^{
+            [svc refreshDeviceListWithSuccess:^(NSArray<ThingSmartDeviceModel *> * _Nullable deviceList) {
+                weakSelf.devices = deviceList ?: @[];
+                [weakSelf updateDeviceBadge];
+                [AITranslateStyle showToastInView:weakSelf.view message:[NSString stringWithFormat:@"已刷新（%lu 台设备）", (unsigned long)weakSelf.devices.count]];
+            } failure:^(NSError *error) {
+                [AITranslateStyle showToastInView:weakSelf.view message:error.localizedDescription ?: @"刷新失败"];
+            }];
+        }],
+    ];
     AINativeSelectionItem *callItem = [AINativeSelectionItem itemWithTitle:@"通话翻译"
                                                                   subtitle:@"使用蓝牙耳机进行通话实时传译"
                                                                   iconName:@"phone.badge.waveform"
@@ -1199,10 +1251,11 @@ static NSInteger const kMaxTextTranslateLength = 1500;
     }];
 
     [AINativeSelectionPopup presentSheetFromViewController:self
-                                                     title:@"选择翻译设备"
-                                                  subtitle:@"可随时切换手机麦克风或已配对的智能耳机"
+                                                     title:@"选择与回连设备"
+                                                  subtitle:@"可切换音源、主动回连离线耳机或刷新状态"
                                                   sections:@[
         [AINativeSelectionSection sectionWithTitle:@"音源设备" items:items],
+        [AINativeSelectionSection sectionWithTitle:@"蓝牙回连与同步" items:reconnectItems],
         [AINativeSelectionSection sectionWithTitle:@"更多模式" items:@[callItem]],
     ]];
 }

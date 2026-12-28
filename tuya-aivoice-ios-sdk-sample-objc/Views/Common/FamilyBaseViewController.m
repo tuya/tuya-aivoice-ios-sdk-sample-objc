@@ -49,12 +49,12 @@
         _cardView.layer.cornerRadius = 20;
         _cardView.layer.masksToBounds = YES;
         _cardView.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.contentView insertSubview:_cardView atIndex:0];
+        [self insertSubview:_cardView atIndex:0];
         [NSLayoutConstraint activateConstraints:@[
-            [_cardView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],
-            [_cardView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],
-            [_cardView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:5],
-            [_cardView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-5],
+            [_cardView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            [_cardView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [_cardView.topAnchor constraintEqualToAnchor:self.topAnchor constant:5],
+            [_cardView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-5],
         ]];
     }
     return self;

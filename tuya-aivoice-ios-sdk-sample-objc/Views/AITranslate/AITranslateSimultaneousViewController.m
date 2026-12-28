@@ -131,6 +131,7 @@
 @property (nonatomic, assign) ThingAudioRecordChannel selectedChannel;
 @property (nonatomic, copy, nullable) NSString *activeDeviceId;
 @property (nonatomic, assign) BOOL endingSession;
+@property (nonatomic, assign) BOOL isPausingForError;
 @property (nonatomic, assign) BOOL userScrolledUp;
 @property (nonatomic, strong, nullable) NSTimer *durationTimer;
 @property (nonatomic, assign) long elapsedMs;
@@ -824,9 +825,11 @@
         }
         NSMutableArray<AINativeSelectionItem *> *items = [NSMutableArray arrayWithCapacity:proList.count];
         for (ThingSmartDeviceModel *d in proList) {
-            BOOL selected = [d.devId isEqualToString:self.preferredDevice.devId];
-            AINativeSelectionItem *it = [AINativeSelectionItem itemWithTitle:(d.name.length > 0 ? d.name : d.devId)
-                                                                    subtitle:(d.isOnline ? @"在线 · 专业版耳机" : @"离线 · 专业版耳机")
+            ThingSmartDeviceModel *live = (d.devId.length > 0) ? [ThingSmartDevice deviceWithDeviceId:d.devId].deviceModel : nil;
+            ThingSmartDeviceModel *effective = live ?: d;
+            BOOL selected = [effective.devId isEqualToString:self.preferredDevice.devId];
+            AINativeSelectionItem *it = [AINativeSelectionItem itemWithTitle:(effective.name.length > 0 ? effective.name : effective.devId)
+                                                                    subtitle:(effective.isOnline ? @"在线 · 专业版耳机" : @"离线 · 专业版耳机")
                                                                     iconName:@"airpodspro"
                                                                     selected:selected
                                                                      handler:^{
@@ -834,10 +837,10 @@
                     [AITranslateStyle showToastInView:weakSelf.view message:@"通话录音进行中暂不支持切换设备"];
                     return;
                 }
-                weakSelf.preferredDevice = d;
+                weakSelf.preferredDevice = effective;
                 [weakSelf updateSourceSwitchButtonUI];
             }];
-            it.disabled = !d.isOnline;
+            it.disabled = !effective.isOnline;
             [items addObject:it];
         }
         [AINativeSelectionPopup presentPopoverFromViewController:self
@@ -936,7 +939,11 @@
                 [AITranslateStyle showToastInView:self.view message:@"电话录音需要专业版（Pro）耳机支持"];
                 return;
             }
-            if (!self.preferredDevice.isOnline) {
+            ThingSmartDeviceModel *live = (self.preferredDevice.devId.length > 0)
+                ? [ThingSmartDevice deviceWithDeviceId:self.preferredDevice.devId].deviceModel
+                : nil;
+            BOOL online = live ? live.isOnline : self.preferredDevice.isOnline;
+            if (!online) {
                 [AITranslateStyle showToastInView:self.view message:@"Pro 耳机当前离线，请先连接耳机"];
                 return;
             }
@@ -990,6 +997,7 @@
         return;
     }
     self.activeDeviceId = devId;
+    self.isPausingForError = NO;
     [self.segments removeAllObjects];
     [self.segmentByKey removeAllObjects];
     [self.tableView reloadData];
@@ -1014,6 +1022,8 @@
         __strong typeof(weakSelf) innerSelf = weakSelf;
         if (!innerSelf) { return; }
         innerSelf.isStarting = NO;
+        [innerSelf stopTimer];
+        [innerSelf.miniEqualizerView setAnimating:NO];
         [innerSelf updateControls];
         NSString *msg = error.localizedDescription ?: (innerSelf.callRecordingMode ? @"启动电话录音失败" : @"启动同传失败");
         if (innerSelf.callRecordingMode && error.code == ThingAudioRecordDeviceError) {
@@ -1032,6 +1042,7 @@
 
 - (void)stopSession {
     self.endingSession = YES;
+    self.isPausingForError = NO;
     [self stopTimer];
     if (self.activeDeviceId.length > 0) {
         __weak typeof(self) weakSelf = self;
@@ -1061,6 +1072,41 @@
     }
 }
 
+- (void)pauseCurrentTaskDueToError:(NSError *)error {
+    if (self.isPausingForError || self.endingSession) { return; }
+    if (self.recordState != ThingAudioRecordStateOngoing || self.activeDeviceId.length == 0) { return; }
+    self.isPausingForError = YES;
+    [self stopTimer];
+    [self.miniEqualizerView setAnimating:NO];
+    NSString *devId = self.activeDeviceId;
+    NSLog(@"[AITranslateSim] auto-pausing task due to error code=%ld desc=%@ dev=%@",
+          (long)error.code, error.localizedDescription ?: @"-", devId);
+    __weak typeof(self) weakSelf = self;
+    [[NativeAudioService sharedInstance] pauseRecordingWithDeviceId:devId success:^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        self.isPausingForError = NO;
+        if (self.recordState != ThingAudioRecordStateFinish && !self.endingSession) {
+            self.recordState = ThingAudioRecordStatePaused;
+            [self stopTimer];
+            [self.miniEqualizerView setAnimating:NO];
+            [self updateControls];
+        }
+    } failure:^(NSError *pauseError) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        self.isPausingForError = NO;
+        NSLog(@"[AITranslateSim] auto-pause failed code=%ld desc=%@",
+              (long)pauseError.code, pauseError.localizedDescription ?: @"-");
+        if (self.recordState == ThingAudioRecordStateOngoing) {
+            self.recordState = ThingAudioRecordStatePaused;
+            [self stopTimer];
+            [self.miniEqualizerView setAnimating:NO];
+            [self updateControls];
+        }
+    }];
+}
+
 #pragma mark - Listener
 
 - (void)record:(NSString *)deviceId didUpdateStatus:(ThingAudioRecordStatus *)status {
@@ -1080,10 +1126,15 @@
     (void)deviceId;
     dispatch_async(dispatch_get_main_queue(), ^{
         self.isStarting = NO;
+        self.isPausingForError = NO;
         self.recordState = ThingAudioRecordStateFinish;
         [self stopTimer];
+        [self.miniEqualizerView setAnimating:NO];
         [self updateControls];
-        if (error) { [AITranslateStyle showToastInView:self.view message:error.localizedDescription ?: @"同传异常结束"]; }
+        if (error) {
+            NSString *fallback = self.callRecordingMode ? @"电话录音异常结束" : @"同传异常结束";
+            [AITranslateStyle showToastInView:self.view message:error.localizedDescription ?: fallback];
+        }
     });
 }
 
@@ -1094,7 +1145,9 @@
           result.error.localizedDescription ?: @"none");
     dispatch_async(dispatch_get_main_queue(), ^{
         if (result.error) {
-            [AITranslateStyle showToastInView:self.view message:[NSString stringWithFormat:@"同传异常（%ld）：%@", (long)result.error.code, result.error.localizedDescription ?: @"请稍后重试"]];
+            [self pauseCurrentTaskDueToError:result.error];
+            NSString *prefix = self.callRecordingMode ? @"电话录音异常" : @"同传异常";
+            [AITranslateStyle showToastInView:self.view message:[NSString stringWithFormat:@"%@（%ld）：%@", prefix, (long)result.error.code, result.error.localizedDescription ?: @"请稍后重试"]];
             return;
         }
         if (result.text.length == 0 && result.translateText.length == 0) { return; }

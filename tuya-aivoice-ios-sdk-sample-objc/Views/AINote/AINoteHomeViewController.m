@@ -112,7 +112,9 @@
 // Header & Hero
 @property (nonatomic, strong) UIView *topHeaderView;
 @property (nonatomic, strong) UILabel *headerTitleLabel;
+@property (nonatomic, strong) UIButton *earphoneReconnectButton;
 @property (nonatomic, strong) UIButton *pointsPillButton;
+@property (nonatomic, assign) BOOL isReconnectingEarphone;
 @property (nonatomic, strong) AINoteGradientCardButton *startRecordCard;
 @property (nonatomic, strong) AINoteGradientCardButton *callRecordCard;
 @property (nonatomic, strong) UIControl *importAudioCard;
@@ -181,6 +183,7 @@
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self.navigationController setNavigationBarHidden:YES animated:animated];
+    [self refreshDevicesWithCompletion:nil];
     [self refreshActiveRecordingBanner];
     [self reloadCategoriesAndFiles];
     [self refreshPointsBadge];
@@ -219,12 +222,22 @@
     self.topHeaderView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.topHeaderView];
 
-    // Row 1: "AI笔记" + purple points pill
+    // Row 1: "AI笔记" + compact earphone status/reconnect pill + purple points pill
     self.headerTitleLabel = [[UILabel alloc] init];
     self.headerTitleLabel.text = @"AI笔记";
     self.headerTitleLabel.font = [UIFont systemFontOfSize:26 weight:UIFontWeightBold];
     self.headerTitleLabel.textColor = inkColor;
     self.headerTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.earphoneReconnectButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.earphoneReconnectButton.layer.cornerRadius = 15;
+    self.earphoneReconnectButton.layer.masksToBounds = YES;
+    self.earphoneReconnectButton.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    self.earphoneReconnectButton.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.earphoneReconnectButton.contentEdgeInsets = UIEdgeInsetsMake(6, 10, 6, 10);
+    [self.earphoneReconnectButton setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [self.earphoneReconnectButton addTarget:self action:@selector(handleEarphoneReconnectTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.earphoneReconnectButton.translatesAutoresizingMaskIntoConstraints = NO;
 
     self.pointsPillButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.pointsPillButton.backgroundColor = [UIColor colorWithRed:0xEC/255.0 green:0xE3/255.0 blue:0xFF/255.0 alpha:1.0];
@@ -341,6 +354,7 @@
     };
 
     [self.topHeaderView addSubview:self.headerTitleLabel];
+    [self.topHeaderView addSubview:self.earphoneReconnectButton];
     [self.topHeaderView addSubview:self.pointsPillButton];
     [self.topHeaderView addSubview:self.startRecordCard];
     [self.topHeaderView addSubview:self.callRecordCard];
@@ -473,13 +487,19 @@
         [self.topHeaderView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.topHeaderView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
 
-        // Title + Points pill
+        // Title + Earphone Reconnect pill + Points pill
         [self.headerTitleLabel.topAnchor constraintEqualToAnchor:self.topHeaderView.topAnchor constant:8],
         [self.headerTitleLabel.leadingAnchor constraintEqualToAnchor:self.topHeaderView.leadingAnchor constant:16],
 
         [self.pointsPillButton.centerYAnchor constraintEqualToAnchor:self.headerTitleLabel.centerYAnchor],
         [self.pointsPillButton.trailingAnchor constraintEqualToAnchor:self.topHeaderView.trailingAnchor constant:-16],
         [self.pointsPillButton.heightAnchor constraintEqualToConstant:30],
+
+        [self.earphoneReconnectButton.centerYAnchor constraintEqualToAnchor:self.headerTitleLabel.centerYAnchor],
+        [self.earphoneReconnectButton.trailingAnchor constraintEqualToAnchor:self.pointsPillButton.leadingAnchor constant:-8],
+        [self.earphoneReconnectButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.headerTitleLabel.trailingAnchor constant:10],
+        [self.earphoneReconnectButton.heightAnchor constraintEqualToConstant:30],
+        [self.earphoneReconnectButton.widthAnchor constraintLessThanOrEqualToConstant:148],
 
         // Hero action row (collapsed when recording is active/paused)
         [self.startRecordCard.topAnchor constraintEqualToAnchor:self.headerTitleLabel.bottomAnchor constant:16],
@@ -615,16 +635,30 @@
     return ([supportVal respondsToSelector:@selector(intValue)] && [supportVal intValue] == 1);
 }
 
+- (BOOL)isDeviceCurrentlyOnline:(nullable ThingSmartDeviceModel *)device {
+    if (!device) { return NO; }
+    if (device.devId.length > 0) {
+        ThingSmartDeviceModel *liveModel = [ThingSmartDevice deviceWithDeviceId:device.devId].deviceModel;
+        if (liveModel) {
+            return liveModel.isOnline;
+        }
+    }
+    return device.isOnline;
+}
+
 - (NSArray<ThingSmartDeviceModel *> *)proEarphoneDevices {
     NSMutableArray<ThingSmartDeviceModel *> *list = [NSMutableArray array];
     for (ThingSmartDeviceModel *d in self.devices) {
         if ([self isProEarphoneDevice:d]) {
-            [list addObject:d];
+            ThingSmartDeviceModel *liveModel = (d.devId.length > 0) ? [ThingSmartDevice deviceWithDeviceId:d.devId].deviceModel : nil;
+            [list addObject:(liveModel ?: d)];
         }
     }
     [list sortUsingComparator:^NSComparisonResult(ThingSmartDeviceModel *a, ThingSmartDeviceModel *b) {
-        if (a.isOnline != b.isOnline) {
-            return a.isOnline ? NSOrderedAscending : NSOrderedDescending;
+        BOOL aOnline = [self isDeviceCurrentlyOnline:a];
+        BOOL bOnline = [self isDeviceCurrentlyOnline:b];
+        if (aOnline != bOnline) {
+            return aOnline ? NSOrderedAscending : NSOrderedDescending;
         }
         return NSOrderedSame;
     }];
@@ -637,11 +671,12 @@
 
 - (nullable ThingSmartDeviceModel *)onlineProEarphoneDevice {
     ThingSmartDeviceModel *current = [self currentDeviceModel];
-    if (current && current.isOnline && [self isProEarphoneDevice:current]) {
-        return current;
+    if (current && [self isProEarphoneDevice:current] && [self isDeviceCurrentlyOnline:current]) {
+        ThingSmartDeviceModel *live = [ThingSmartDevice deviceWithDeviceId:current.devId].deviceModel;
+        return live ?: current;
     }
     for (ThingSmartDeviceModel *d in [self proEarphoneDevices]) {
-        if (d.isOnline) {
+        if ([self isDeviceCurrentlyOnline:d]) {
             return d;
         }
     }
@@ -664,6 +699,191 @@
     self.importAudioHeightConstraint.constant = showImportRow ? 56 : 0;
     self.importTopToHeroConstraint.constant = showImportRow ? 14 : 0;
     self.importTopToBannerConstraint.constant = 0;
+    [self updateEarphoneReconnectPillUI];
+}
+
+- (NSArray<ThingSmartDeviceModel *> *)earphoneDevices {
+    DeviceService *svc = [DeviceService sharedInstance];
+    NSMutableArray<ThingSmartDeviceModel *> *list = [NSMutableArray array];
+    for (ThingSmartDeviceModel *d in self.devices) {
+        if ([svc isEarphoneDevice:d]) {
+            ThingSmartDeviceModel *live = (d.devId.length > 0) ? [ThingSmartDevice deviceWithDeviceId:d.devId].deviceModel : nil;
+            [list addObject:(live ?: d)];
+        }
+    }
+    [list sortUsingComparator:^NSComparisonResult(ThingSmartDeviceModel *a, ThingSmartDeviceModel *b) {
+        BOOL aOnline = [self isDeviceCurrentlyOnline:a];
+        BOOL bOnline = [self isDeviceCurrentlyOnline:b];
+        if (aOnline != bOnline) {
+            return aOnline ? NSOrderedAscending : NSOrderedDescending;
+        }
+        return NSOrderedSame;
+    }];
+    return [list copy];
+}
+
+- (void)updateEarphoneReconnectPillUI {
+    if (!self.earphoneReconnectButton) { return; }
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:11.5 weight:UIImageSymbolWeightSemibold];
+    if (self.isReconnectingEarphone) {
+        self.earphoneReconnectButton.backgroundColor = [UIColor colorWithRed:0xEA/255.0 green:0xF2/255.0 blue:0xFF/255.0 alpha:1.0];
+        UIColor *blue = [UIColor colorWithRed:0x2D/255.0 green:0x73/255.0 blue:0xF5/255.0 alpha:1.0];
+        self.earphoneReconnectButton.tintColor = blue;
+        [self.earphoneReconnectButton setTitleColor:blue forState:UIControlStateNormal];
+        [self.earphoneReconnectButton setImage:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath" withConfiguration:cfg] forState:UIControlStateNormal];
+        [self.earphoneReconnectButton setTitle:@" 回连中" forState:UIControlStateNormal];
+        return;
+    }
+
+    NSArray<ThingSmartDeviceModel *> *earphones = [self earphoneDevices];
+    ThingSmartDeviceModel *onlineEar = nil;
+    for (ThingSmartDeviceModel *d in earphones) {
+        if ([self isDeviceCurrentlyOnline:d]) {
+            onlineEar = d;
+            break;
+        }
+    }
+
+    if (onlineEar) {
+        UIColor *green = [UIColor colorWithRed:0x15/255.0 green:0x80/255.0 blue:0x3D/255.0 alpha:1.0];
+        self.earphoneReconnectButton.backgroundColor = [UIColor colorWithRed:0xE8/255.0 green:0xF7/255.0 blue:0xEE/255.0 alpha:1.0];
+        self.earphoneReconnectButton.tintColor = green;
+        [self.earphoneReconnectButton setTitleColor:green forState:UIControlStateNormal];
+        [self.earphoneReconnectButton setImage:[UIImage systemImageNamed:@"airpodspro" withConfiguration:cfg] forState:UIControlStateNormal];
+        NSString *name = onlineEar.name.length > 0 ? onlineEar.name : @"已连接";
+        [self.earphoneReconnectButton setTitle:[NSString stringWithFormat:@" %@", name] forState:UIControlStateNormal];
+    } else if (earphones.count > 0) {
+        UIColor *orange = [UIColor colorWithRed:0xC2/255.0 green:0x59/255.0 blue:0x0A/255.0 alpha:1.0];
+        self.earphoneReconnectButton.backgroundColor = [UIColor colorWithRed:0xFF/255.0 green:0xF1/255.0 blue:0xE6/255.0 alpha:1.0];
+        self.earphoneReconnectButton.tintColor = orange;
+        [self.earphoneReconnectButton setTitleColor:orange forState:UIControlStateNormal];
+        [self.earphoneReconnectButton setImage:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath" withConfiguration:cfg] forState:UIControlStateNormal];
+        [self.earphoneReconnectButton setTitle:@" 回连耳机" forState:UIControlStateNormal];
+    } else {
+        UIColor *gray = [UIColor colorWithRed:0x6B/255.0 green:0x72/255.0 blue:0x80/255.0 alpha:1.0];
+        self.earphoneReconnectButton.backgroundColor = [UIColor colorWithRed:0xEC/255.0 green:0xEE/255.0 blue:0xF2/255.0 alpha:1.0];
+        self.earphoneReconnectButton.tintColor = gray;
+        [self.earphoneReconnectButton setTitleColor:gray forState:UIControlStateNormal];
+        [self.earphoneReconnectButton setImage:[UIImage systemImageNamed:@"airpodspro" withConfiguration:cfg] forState:UIControlStateNormal];
+        [self.earphoneReconnectButton setTitle:@" 刷新设备" forState:UIControlStateNormal];
+    }
+}
+
+- (void)handleEarphoneReconnectTapped {
+    __weak typeof(self) weakSelf = self;
+    DeviceService *svc = [DeviceService sharedInstance];
+    NSArray<ThingSmartDeviceModel *> *earphones = [self earphoneDevices];
+    NSMutableArray<AINativeSelectionSection *> *sections = [NSMutableArray array];
+
+    if (earphones.count > 0) {
+        NSMutableArray<AINativeSelectionItem *> *devItems = [NSMutableArray array];
+        for (ThingSmartDeviceModel *d in earphones) {
+            BOOL online = [self isDeviceCurrentlyOnline:d];
+            NSString *typeName = [svc displayTypeNameForDevice:d];
+            NSString *subtitle = online
+                ? [NSString stringWithFormat:@"%@ · 在线（点击切换/重连）", typeName]
+                : [NSString stringWithFormat:@"%@ · 离线（点击主动回连）", typeName];
+            BOOL selected = (self.activeDeviceId.length > 0 && [d.devId isEqualToString:self.activeDeviceId]);
+            [devItems addObject:[AINativeSelectionItem itemWithTitle:(d.name.length > 0 ? d.name : @"未命名耳机")
+                                                           subtitle:subtitle
+                                                           iconName:@"airpodspro"
+                                                           selected:selected
+                                                            handler:^{
+                [weakSelf selectDevice:d];
+                [weakSelf reconnectSingleEarphone:d];
+            }]];
+        }
+        [sections addObject:[AINativeSelectionSection sectionWithTitle:@"我的耳机" items:devItems]];
+    }
+
+    NSArray<AINativeSelectionItem *> *quickItems = @[
+        [AINativeSelectionItem itemWithTitle:@"扫描并回连附近耳机"
+                                    subtitle:@"自动搜索已绑定且处于开机/开盖状态的设备"
+                                    iconName:@"dot.radiowaves.left.and.right"
+                                    selected:NO
+                                     handler:^{
+            [weakSelf scanAndReconnectEarphones];
+        }],
+        [AINativeSelectionItem itemWithTitle:@"刷新设备列表与状态"
+                                    subtitle:@"从云端拉取最新在线状态"
+                                    iconName:@"arrow.clockwise"
+                                    selected:NO
+                                     handler:^{
+            [weakSelf refreshDevicesFromCloudWithToast:YES];
+        }],
+    ];
+    [sections addObject:[AINativeSelectionSection sectionWithTitle:@"蓝牙回连与同步" items:quickItems]];
+
+    [AINativeSelectionPopup presentSheetFromViewController:self
+                                                     title:@"耳机连接与回连"
+                                                  subtitle:@"可一键主动回连蓝牙耳机或刷新最新状态"
+                                                  sections:sections];
+}
+
+- (void)reconnectSingleEarphone:(ThingSmartDeviceModel *)device {
+    if (!device) { return; }
+    self.isReconnectingEarphone = YES;
+    [self updateEarphoneReconnectPillUI];
+    [self showToast:[NSString stringWithFormat:@"正在回连 %@...", device.name ?: @"耳机"]];
+
+    __weak typeof(self) weakSelf = self;
+    [[DeviceService sharedInstance] reconnectDevice:device success:^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        self.isReconnectingEarphone = NO;
+        [self selectDevice:device];
+        [self updateEarphoneReconnectPillUI];
+        [self showToast:[NSString stringWithFormat:@"%@ 已回连", device.name ?: @"耳机"]];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf refreshDevicesFromCloudWithToast:NO];
+        });
+    } failure:^(NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        self.isReconnectingEarphone = NO;
+        [self updateEarphoneReconnectPillUI];
+        [self showToast:error.localizedDescription ?: @"回连失败，请确认耳机已开盖并在附近"];
+    }];
+}
+
+- (void)scanAndReconnectEarphones {
+    self.isReconnectingEarphone = YES;
+    [self updateEarphoneReconnectPillUI];
+    [self showToast:@"正在扫描并回连附近耳机..."];
+
+    __weak typeof(self) weakSelf = self;
+    [[DeviceService sharedInstance] scanAndReconnectActiveDevicesWithTimeout:12.0 onDeviceFound:^(NSString *devId) {
+        (void)devId;
+        [weakSelf refreshDevicesWithCompletion:nil];
+    } completion:^(NSUInteger foundCount) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        self.isReconnectingEarphone = NO;
+        [self refreshDevicesFromCloudWithToast:NO];
+        if (foundCount > 0) {
+            [self showToast:[NSString stringWithFormat:@"已发现并尝试回连 %lu 台设备", (unsigned long)foundCount]];
+        } else {
+            [self showToast:@"未发现附近可回连的已绑定耳机"];
+        }
+    }];
+}
+
+- (void)refreshDevicesFromCloudWithToast:(BOOL)showToast {
+    __weak typeof(self) weakSelf = self;
+    [[DeviceService sharedInstance] refreshDeviceListWithSuccess:^(NSArray<ThingSmartDeviceModel *> * _Nullable deviceList) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        self.devices = deviceList ?: @[];
+        [self updateHeroSecondaryModeUI];
+        [self refreshActiveRecordingBanner];
+        if (showToast) {
+            [self showToast:[NSString stringWithFormat:@"已刷新（%lu 台设备）", (unsigned long)self.devices.count]];
+        }
+    } failure:^(NSError * _Nonnull error) {
+        if (showToast) {
+            [weakSelf showToast:error.localizedDescription ?: @"刷新设备失败"];
+        }
+    }];
 }
 
 #pragma mark - Data Loading
@@ -690,33 +910,42 @@
 }
 
 - (void)loadDevicesAndInitialData {
+    [self refreshDevicesWithCompletion:nil];
+    [self reloadCategoriesAndFiles];
+    [self refreshPointsBadge];
+}
+
+- (void)refreshDevicesWithCompletion:(nullable dispatch_block_t)completion {
     __weak typeof(self) weakSelf = self;
     [[DeviceService sharedInstance] getDeviceListWithSuccess:^(NSArray<ThingSmartDeviceModel *> * _Nullable deviceList) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            weakSelf.devices = deviceList ?: @[];
-            if (weakSelf.activeDeviceId.length == 0 && weakSelf.devices.count > 0) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) { return; }
+            self.devices = deviceList ?: @[];
+            if (self.activeDeviceId.length == 0 && self.devices.count > 0) {
                 ThingSmartDeviceModel *preferred = nil;
-                for (ThingSmartDeviceModel *d in weakSelf.devices) {
+                for (ThingSmartDeviceModel *d in self.devices) {
                     id supportVal = d.configMetas[@"tyabim4spe"];
                     BOOL supportsRecord = ([supportVal respondsToSelector:@selector(intValue)] && [supportVal intValue] == 1);
-                    if (d.isOnline && supportsRecord) {
+                    if ([self isDeviceCurrentlyOnline:d] && supportsRecord) {
                         preferred = d;
                         break;
                     }
                 }
                 if (preferred) {
-                    [weakSelf selectDevice:preferred];
+                    [self selectDevice:preferred];
                 }
             }
-            [weakSelf updateHeroSecondaryModeUI];
-            [weakSelf refreshActiveRecordingBanner];
+            [self updateHeroSecondaryModeUI];
+            [self refreshActiveRecordingBanner];
+            if (completion) { completion(); }
         });
     } failure:^(NSError * _Nonnull error) {
-        // Keep existing device list / phone mic default
+        (void)error;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) { completion(); }
+        });
     }];
-
-    [self reloadCategoriesAndFiles];
-    [self refreshPointsBadge];
 }
 
 - (void)selectDevice:(nullable ThingSmartDeviceModel *)device {
@@ -987,6 +1216,7 @@
 #pragma mark - Actions
 
 - (void)handlePullToRefresh {
+    [self refreshDevicesFromCloudWithToast:NO];
     [[ThingAudioNoteManager sharedInstance] syncFoldersWithSuccess:nil failure:nil];
     __weak typeof(self) weakSelf = self;
     [[ThingAudioDetectManagerNative sharedInstance] syncNoteRecordWithCompletion:^(NSError * _Nullable error) {
@@ -1178,56 +1408,84 @@
 }
 
 - (void)handleOpenCallRecording {
-    // Aligned with AINote Modes/index.tsx: without a Pro earphone, the green button acts as Import Audio.
-    if (![self hasProEarphone]) {
-        [self handleOpenImportTool];
-        return;
-    }
-
-    ThingSmartDeviceModel *proDev = [self onlineProEarphoneDevice];
-    if (!proDev) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Pro 耳机未在线"
-                                                                       message:@"使用电话录音功能前，请确保专业版（Pro）耳机已连接并处于在线状态。"
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
-        return;
-    }
-
-    // Also verify classic Bluetooth connection before entering call recording (aligned with recordingMode/index.tsx).
     __weak typeof(self) weakSelf = self;
-    [[ThingAudioDetectManagerNative sharedInstance] getEarPhoneBTConnectedStatus:proDev.devId success:^(BOOL connected) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self) { return; }
-            if (!connected) {
-                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"蓝牙未连接"
-                                                                               message:@"Pro 耳机经典蓝牙未连接，请先在系统蓝牙中连接耳机后再开启电话录音。"
-                                                                        preferredStyle:UIAlertControllerStyleAlert];
-                [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
-                [self presentViewController:alert animated:YES completion:nil];
-                return;
+    // Refresh device list snapshot first so online status matches live SDK state (same source as DeviceManagementVC).
+    [self refreshDevicesWithCompletion:^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+
+        // Aligned with AINote Modes/index.tsx: without a Pro earphone, the green button acts as Import Audio.
+        if (![self hasProEarphone]) {
+            [self handleOpenImportTool];
+            return;
+        }
+
+        NSArray<ThingSmartDeviceModel *> *proDevices = [self proEarphoneDevices];
+        ThingSmartDeviceModel *proDev = [self onlineProEarphoneDevice];
+        if (!proDev) {
+            NSMutableArray<NSString *> *names = [NSMutableArray array];
+            for (ThingSmartDeviceModel *d in proDevices) {
+                NSString *name = d.name.length > 0 ? d.name : d.devId;
+                [names addObject:[NSString stringWithFormat:@"%@（%s）", name, [self isDeviceCurrentlyOnline:d] ? "在线" : "离线"]];
+                NSLog(@"[AINoteHome] CallRecord Pro candidate name=%@ devId=%@ isOnline=%d onlineType=%lu",
+                      name, d.devId ?: @"-", [self isDeviceCurrentlyOnline:d], (unsigned long)d.onlineType);
             }
-            AITranslateSimultaneousViewController *vc = [[AITranslateSimultaneousViewController alloc] init];
-            vc.callRecordingMode = YES;
-            vc.preferredDevice = proDev;
-            vc.availableProDevices = [self proEarphoneDevices];
-            vc.hidesBottomBarWhenPushed = YES;
-            [self.navigationController pushViewController:vc animated:YES];
-        });
-    } failure:^(NSError * _Nonnull error) {
-        (void)error;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self) { return; }
-            // Fallback when BT status query fails while device.isOnline == YES
-            AITranslateSimultaneousViewController *vc = [[AITranslateSimultaneousViewController alloc] init];
-            vc.callRecordingMode = YES;
-            vc.preferredDevice = proDev;
-            vc.availableProDevices = [self proEarphoneDevices];
-            vc.hidesBottomBarWhenPushed = YES;
-            [self.navigationController pushViewController:vc animated:YES];
-        });
+            NSString *detail = names.count > 0
+                ? [NSString stringWithFormat:@"当前检测到的 Pro 耳机：%@\n请确保专业版（Pro）耳机已连接并处于在线状态。", [names componentsJoinedByString:@"、"]]
+                : @"使用电话录音功能前，请确保专业版（Pro）耳机已连接并处于在线状态。";
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Pro 耳机未在线"
+                                                                           message:detail
+                                                                    preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+            ThingSmartDeviceModel *firstPro = proDevices.firstObject;
+            if (firstPro) {
+                [alert addAction:[UIAlertAction actionWithTitle:@"立即回连" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+                    (void)action;
+                    [weakSelf reconnectSingleEarphone:firstPro];
+                }]];
+            }
+            [self presentViewController:alert animated:YES completion:nil];
+            return;
+        }
+
+        // Also verify classic Bluetooth connection before entering call recording (aligned with recordingMode/index.tsx).
+        [[ThingAudioDetectManagerNative sharedInstance] getEarPhoneBTConnectedStatus:proDev.devId success:^(BOOL connected) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) innerSelf = weakSelf;
+                if (!innerSelf) { return; }
+                if (!connected) {
+                    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"蓝牙未连接"
+                                                                                   message:@"Pro 耳机经典蓝牙未连接，请先在系统蓝牙中连接耳机后再开启电话录音。"
+                                                                            preferredStyle:UIAlertControllerStyleAlert];
+                    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+                    [alert addAction:[UIAlertAction actionWithTitle:@"立即回连" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+                        (void)action;
+                        [weakSelf reconnectSingleEarphone:proDev];
+                    }]];
+                    [innerSelf presentViewController:alert animated:YES completion:nil];
+                    return;
+                }
+                AITranslateSimultaneousViewController *vc = [[AITranslateSimultaneousViewController alloc] init];
+                vc.callRecordingMode = YES;
+                vc.preferredDevice = proDev;
+                vc.availableProDevices = proDevices;
+                vc.hidesBottomBarWhenPushed = YES;
+                [innerSelf.navigationController pushViewController:vc animated:YES];
+            });
+        } failure:^(NSError * _Nonnull error) {
+            (void)error;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) innerSelf = weakSelf;
+                if (!innerSelf) { return; }
+                // Fallback when BT status query fails while device.isOnline == YES
+                AITranslateSimultaneousViewController *vc = [[AITranslateSimultaneousViewController alloc] init];
+                vc.callRecordingMode = YES;
+                vc.preferredDevice = proDev;
+                vc.availableProDevices = proDevices;
+                vc.hidesBottomBarWhenPushed = YES;
+                [innerSelf.navigationController pushViewController:vc animated:YES];
+            });
+        }];
     }];
 }
 
