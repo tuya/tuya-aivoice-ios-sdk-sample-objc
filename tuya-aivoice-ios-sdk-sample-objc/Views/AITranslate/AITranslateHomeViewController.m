@@ -270,6 +270,7 @@ static NSInteger const kMaxTextTranslateLength = 1500;
 @property (nonatomic, strong) UILabel *ttsStatusLabel;
 
 // Recent History
+@property (nonatomic, strong) UIStackView *callTranslateRow;
 @property (nonatomic, strong) UIStackView *historyListStack;
 @property (nonatomic, copy) NSArray<ThingAudioRecordTranslateFile *> *recentHistory;
 
@@ -680,7 +681,25 @@ static NSInteger const kMaxTextTranslateLength = 1500;
     row.axis = UILayoutConstraintAxisHorizontal;
     row.spacing = 12;
     row.distribution = UIStackViewDistributionFillEqually;
-    return row;
+
+    // Row 2: "通话翻译" card (shown only when a Pro earphone exists, matching mini-app screenshot)
+    UIControl *callCard = [self buildCompactModeCardWithTitle:@"通话翻译"
+                                                   symbolName:@"phone.badge.waveform"
+                                                  accentColor:[UIColor colorWithRed:0x2D/255.0 green:0x73/255.0 blue:0xF5/255.0 alpha:1.0]
+                                                       action:@selector(openCallTranslation)];
+    UIView *placeholder = [[UIView alloc] init];
+    placeholder.userInteractionEnabled = NO;
+
+    self.callTranslateRow = [[UIStackView alloc] initWithArrangedSubviews:@[callCard, placeholder]];
+    self.callTranslateRow.axis = UILayoutConstraintAxisHorizontal;
+    self.callTranslateRow.spacing = 12;
+    self.callTranslateRow.distribution = UIStackViewDistributionFillEqually;
+    self.callTranslateRow.hidden = YES;
+
+    UIStackView *grid = [[UIStackView alloc] initWithArrangedSubviews:@[row, self.callTranslateRow]];
+    grid.axis = UILayoutConstraintAxisVertical;
+    grid.spacing = 12;
+    return grid;
 }
 
 - (UIControl *)buildCompactModeCardWithTitle:(NSString *)title
@@ -815,8 +834,19 @@ static NSInteger const kMaxTextTranslateLength = 1500;
     }];
 }
 
+- (BOOL)hasProEarphone {
+    DeviceService *svc = [DeviceService sharedInstance];
+    for (ThingSmartDeviceModel *d in self.devices) {
+        if ([[svc productTypeForDevice:d] isEqualToString:@"pro_version"]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 - (void)updateDeviceBadge {
     [self.deviceAvatarView updateForDevice:self.selectedDevice];
+    self.callTranslateRow.hidden = ![self hasProEarphone];
     DeviceService *svc = [DeviceService sharedInstance];
     if (self.selectedDevice) {
         BOOL online = [svc isDeviceCurrentlyOnline:self.selectedDevice];

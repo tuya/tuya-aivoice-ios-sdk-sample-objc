@@ -198,6 +198,10 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
 @property (nonatomic, strong) UIButton *convRightLangBtn;
 @property (nonatomic, strong) UIButton *convLeftMicBtn;
 @property (nonatomic, strong) UIButton *convRightMicBtn;
+@property (nonatomic, strong) UIView *proActionRow;
+@property (nonatomic, strong) UIButton *proToggleButton;
+@property (nonatomic, strong) UIView *proRecordDotView;
+@property (nonatomic, strong) UIButton *proFinishButton;
 
 @property (nonatomic, strong, nullable) AVAudioPlayer *ttsPlayer;
 @property (nonatomic, copy, nullable) NSString *playingBubbleKey;
@@ -864,11 +868,83 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
     [self.convRightMicBtn addTarget:self action:@selector(rightSpeakerTapped) forControlEvents:UIControlEventTouchUpInside];
     self.convRightMicBtn.translatesAutoresizingMaskIntoConstraints = NO;
 
+    // Single centered red-ring pill button + right "保存" button matching AITranslate mini-app screenshot
+    self.proActionRow = [[UIView alloc] init];
+    self.proActionRow.hidden = YES;
+    self.proActionRow.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.proToggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.proToggleButton.layer.cornerRadius = 27;
+    self.proToggleButton.layer.borderWidth = 2.0;
+    UIColor *proRed = [UIColor colorWithRed:0xFF/255.0 green:0x4A/255.0 blue:0x4A/255.0 alpha:1.0];
+    self.proToggleButton.layer.borderColor = proRed.CGColor;
+    self.proToggleButton.backgroundColor = [UIColor colorWithRed:0xFF/255.0 green:0xF2/255.0 blue:0xF2/255.0 alpha:1.0];
+    self.proToggleButton.tintColor = proRed;
+    [self.proToggleButton addTarget:self action:@selector(proToggleTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.proToggleButton.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.proRecordDotView = [[UIView alloc] init];
+    self.proRecordDotView.backgroundColor = proRed;
+    self.proRecordDotView.layer.cornerRadius = 11;
+    self.proRecordDotView.userInteractionEnabled = NO;
+    self.proRecordDotView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.proToggleButton addSubview:self.proRecordDotView];
+
+    self.proFinishButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.proFinishButton.tintColor = ink;
+    [self.proFinishButton addTarget:self action:@selector(proFinishTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.proFinishButton.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIImageSymbolConfiguration *saveCfg = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightMedium];
+    UIImageView *saveIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checkmark.circle" withConfiguration:saveCfg]];
+    saveIcon.tintColor = ink;
+    saveIcon.contentMode = UIViewContentModeScaleAspectFit;
+    saveIcon.userInteractionEnabled = NO;
+
+    UILabel *saveLabel = [[UILabel alloc] init];
+    saveLabel.text = @"保存";
+    saveLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    saveLabel.textColor = ink;
+    saveLabel.textAlignment = NSTextAlignmentCenter;
+    saveLabel.userInteractionEnabled = NO;
+
+    UIStackView *saveStack = [[UIStackView alloc] initWithArrangedSubviews:@[saveIcon, saveLabel]];
+    saveStack.axis = UILayoutConstraintAxisVertical;
+    saveStack.alignment = UIStackViewAlignmentCenter;
+    saveStack.spacing = 4;
+    saveStack.userInteractionEnabled = NO;
+    saveStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.proFinishButton addSubview:saveStack];
+
+    [self.proActionRow addSubview:self.proToggleButton];
+    [self.proActionRow addSubview:self.proFinishButton];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [self.proToggleButton.centerXAnchor constraintEqualToAnchor:self.proActionRow.centerXAnchor],
+        [self.proToggleButton.centerYAnchor constraintEqualToAnchor:self.proActionRow.centerYAnchor],
+        [self.proToggleButton.widthAnchor constraintEqualToConstant:126],
+        [self.proToggleButton.heightAnchor constraintEqualToConstant:54],
+
+        [self.proRecordDotView.centerXAnchor constraintEqualToAnchor:self.proToggleButton.centerXAnchor],
+        [self.proRecordDotView.centerYAnchor constraintEqualToAnchor:self.proToggleButton.centerYAnchor],
+        [self.proRecordDotView.widthAnchor constraintEqualToConstant:22],
+        [self.proRecordDotView.heightAnchor constraintEqualToConstant:22],
+
+        [self.proFinishButton.trailingAnchor constraintEqualToAnchor:self.proActionRow.trailingAnchor constant:-28],
+        [self.proFinishButton.centerYAnchor constraintEqualToAnchor:self.proActionRow.centerYAnchor],
+        [self.proFinishButton.widthAnchor constraintEqualToConstant:56],
+        [self.proFinishButton.heightAnchor constraintEqualToConstant:56],
+
+        [saveStack.centerXAnchor constraintEqualToAnchor:self.proFinishButton.centerXAnchor],
+        [saveStack.centerYAnchor constraintEqualToAnchor:self.proFinishButton.centerYAnchor],
+    ]];
+
     [bottomArea addSubview:self.convLeftLangBtn];
     [bottomArea addSubview:self.convAutoBtn];
     [bottomArea addSubview:self.convRightLangBtn];
     [bottomArea addSubview:self.convLeftMicBtn];
     [bottomArea addSubview:self.convRightMicBtn];
+    [bottomArea addSubview:self.proActionRow];
 
     [NSLayoutConstraint activateConstraints:@[
         [self.conversationContainer.topAnchor constraintEqualToAnchor:navBar.bottomAnchor],
@@ -918,6 +994,11 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
         [self.convRightMicBtn.bottomAnchor constraintEqualToAnchor:bottomArea.bottomAnchor],
         [self.convRightMicBtn.widthAnchor constraintEqualToConstant:68],
         [self.convRightMicBtn.heightAnchor constraintEqualToConstant:68],
+
+        [self.proActionRow.leadingAnchor constraintEqualToAnchor:bottomArea.leadingAnchor],
+        [self.proActionRow.trailingAnchor constraintEqualToAnchor:bottomArea.trailingAnchor],
+        [self.proActionRow.bottomAnchor constraintEqualToAnchor:bottomArea.bottomAnchor constant:-2],
+        [self.proActionRow.heightAnchor constraintEqualToConstant:60],
 
         // Unified scroll area
         [self.unifiedContainer.topAnchor constraintEqualToAnchor:self.miniEqualizerView.bottomAnchor constant:14],
@@ -1062,18 +1143,56 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
             : [UIColor colorWithRed:0x6B/255.0 green:0x72/255.0 blue:0x80/255.0 alpha:1.0];
         self.convAutoBtn.tintColor = UIColor.whiteColor;
     } else {
-        [self.convAutoBtn setImage:[UIImage systemImageNamed:@"arrow.left.arrow.right" withConfiguration:centerCfg] forState:UIControlStateNormal];
-        self.convAutoBtn.backgroundColor = softPill;
-        self.convAutoBtn.tintColor = [UIColor colorWithRed:0x37/255.0 green:0x41/255.0 blue:0x51/255.0 alpha:1.0];
+        UIImageSymbolConfiguration *swapCfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];
+        [self.convAutoBtn setImage:[UIImage systemImageNamed:@"arrow.left.arrow.right" withConfiguration:swapCfg] forState:UIControlStateNormal];
+        self.convAutoBtn.backgroundColor = [self isCurrentEarphonePro] ? UIColor.clearColor : softPill;
+        self.convAutoBtn.tintColor = [UIColor colorWithRed:0x11/255.0 green:0x18/255.0 blue:0x27/255.0 alpha:1.0];
     }
 
-    BOOL leftActive = (self.recordState == ThingAudioRecordStateOngoing && self.activeSpeaker == 0);
-    BOOL rightActive = (self.recordState == ThingAudioRecordStateOngoing && self.activeSpeaker == 1);
+    BOOL isPro = [self isCurrentEarphonePro];
+    self.convLeftMicBtn.hidden = isPro;
+    self.convRightMicBtn.hidden = isPro;
+    self.proActionRow.hidden = !isPro;
 
-    self.convLeftMicBtn.backgroundColor = leftActive ? greenAccent : softPill;
-    self.convLeftMicBtn.tintColor = leftActive ? UIColor.whiteColor : greenAccent;
-    self.convRightMicBtn.backgroundColor = rightActive ? brandBlue : softPill;
-    self.convRightMicBtn.tintColor = rightActive ? UIColor.whiteColor : brandBlue;
+    if (isPro) {
+        UIColor *proRed = [UIColor colorWithRed:0xFF/255.0 green:0x4A/255.0 blue:0x4A/255.0 alpha:1.0];
+        UIImageSymbolConfiguration *proCfg = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightBold];
+        self.proToggleButton.enabled = !self.operationPending;
+        self.proToggleButton.alpha = self.operationPending ? 0.6 : 1.0;
+
+        self.proToggleButton.layer.borderWidth = 2.0;
+        self.proToggleButton.layer.borderColor = proRed.CGColor;
+        self.proToggleButton.tintColor = proRed;
+
+        if (self.recordState == ThingAudioRecordStateOngoing) {
+            self.proToggleButton.backgroundColor = [UIColor colorWithRed:0xFF/255.0 green:0xF2/255.0 blue:0xF2/255.0 alpha:1.0];
+            self.proRecordDotView.hidden = YES;
+            [self.proToggleButton setImage:[UIImage systemImageNamed:@"pause.fill" withConfiguration:proCfg] forState:UIControlStateNormal];
+        } else if (self.recordState == ThingAudioRecordStatePaused) {
+            self.proToggleButton.backgroundColor = UIColor.whiteColor;
+            self.proRecordDotView.hidden = YES;
+            [self.proToggleButton setImage:[UIImage systemImageNamed:@"play.fill" withConfiguration:proCfg] forState:UIControlStateNormal];
+        } else {
+            self.proToggleButton.backgroundColor = [UIColor colorWithRed:0xFF/255.0 green:0xF2/255.0 blue:0xF2/255.0 alpha:1.0];
+            self.proRecordDotView.hidden = NO;
+            [self.proToggleButton setImage:nil forState:UIControlStateNormal];
+        }
+
+        BOOL canFinish = (self.recordState == ThingAudioRecordStateOngoing ||
+                          self.recordState == ThingAudioRecordStatePaused ||
+                          self.activeDeviceId.length > 0 ||
+                          self.bubbles.count > 0);
+        self.proFinishButton.enabled = !self.operationPending;
+        self.proFinishButton.alpha = canFinish ? 1.0 : 0.85;
+    } else {
+        BOOL leftActive = (self.recordState == ThingAudioRecordStateOngoing && self.activeSpeaker == 0);
+        BOOL rightActive = (self.recordState == ThingAudioRecordStateOngoing && self.activeSpeaker == 1);
+
+        self.convLeftMicBtn.backgroundColor = leftActive ? greenAccent : softPill;
+        self.convLeftMicBtn.tintColor = leftActive ? UIColor.whiteColor : greenAccent;
+        self.convRightMicBtn.backgroundColor = rightActive ? brandBlue : softPill;
+        self.convRightMicBtn.tintColor = rightActive ? UIColor.whiteColor : brandBlue;
+    }
 
     [self.miniEqualizerView setAnimating:(self.recordState == ThingAudioRecordStateOngoing)];
 
@@ -1272,6 +1391,16 @@ typedef NS_ENUM(NSInteger, AITF2FMode) {
 
 - (void)rightSpeakerTapped {
     [self handleSpeakerTap:1];
+}
+
+- (void)proToggleTapped {
+    [self handleSpeakerTap:0];
+}
+
+- (void)proFinishTapped {
+    if (self.operationPending) { return; }
+    [AITranslateStyle triggerMediumHaptic];
+    [self finishAndExitConversation];
 }
 
 - (void)handleSpeakerTap:(NSInteger)speaker {

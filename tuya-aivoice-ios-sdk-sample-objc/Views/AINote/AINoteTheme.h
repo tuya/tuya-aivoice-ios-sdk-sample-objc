@@ -3,7 +3,7 @@
 //  tuya-aivoice-ios-sdk-sample-objc
 //
 //  High-fidelity visual design tokens and domain formatting helpers
-//  matching /Users/linxin/Developer/TuyaSmart/MiniAPP/AINote/src/variables.less.
+//  matching AINote mini-app src/variables.less.
 //
 
 #import <UIKit/UIKit.h>
